@@ -24,6 +24,7 @@ const (
 	Access_Register_FullMethodName   = "/backend.v1.Access/Register"
 	Access_CheckAgent_FullMethodName = "/backend.v1.Access/CheckAgent"
 	Access_CheckUser_FullMethodName  = "/backend.v1.Access/CheckUser"
+	Access_ListNodes_FullMethodName  = "/backend.v1.Access/ListNodes"
 )
 
 // AccessClient is the client API for Access service.
@@ -33,6 +34,7 @@ type AccessClient interface {
 	Register(ctx context.Context, in *v1.Enrollment, opts ...grpc.CallOption) (*v1.Credential, error)
 	CheckAgent(ctx context.Context, in *v1.Credential, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	CheckUser(ctx context.Context, in *UserRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	ListNodes(ctx context.Context, in *FleetRequest, opts ...grpc.CallOption) (*Fleet, error)
 }
 
 type accessClient struct {
@@ -73,6 +75,16 @@ func (c *accessClient) CheckUser(ctx context.Context, in *UserRequest, opts ...g
 	return out, nil
 }
 
+func (c *accessClient) ListNodes(ctx context.Context, in *FleetRequest, opts ...grpc.CallOption) (*Fleet, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Fleet)
+	err := c.cc.Invoke(ctx, Access_ListNodes_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AccessServer is the server API for Access service.
 // All implementations must embed UnimplementedAccessServer
 // for forward compatibility.
@@ -80,6 +92,7 @@ type AccessServer interface {
 	Register(context.Context, *v1.Enrollment) (*v1.Credential, error)
 	CheckAgent(context.Context, *v1.Credential) (*emptypb.Empty, error)
 	CheckUser(context.Context, *UserRequest) (*emptypb.Empty, error)
+	ListNodes(context.Context, *FleetRequest) (*Fleet, error)
 	mustEmbedUnimplementedAccessServer()
 }
 
@@ -98,6 +111,9 @@ func (UnimplementedAccessServer) CheckAgent(context.Context, *v1.Credential) (*e
 }
 func (UnimplementedAccessServer) CheckUser(context.Context, *UserRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckUser not implemented")
+}
+func (UnimplementedAccessServer) ListNodes(context.Context, *FleetRequest) (*Fleet, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListNodes not implemented")
 }
 func (UnimplementedAccessServer) mustEmbedUnimplementedAccessServer() {}
 func (UnimplementedAccessServer) testEmbeddedByValue()                {}
@@ -174,6 +190,24 @@ func _Access_CheckUser_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Access_ListNodes_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FleetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccessServer).ListNodes(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Access_ListNodes_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccessServer).ListNodes(ctx, req.(*FleetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Access_ServiceDesc is the grpc.ServiceDesc for Access service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -192,6 +226,10 @@ var Access_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CheckUser",
 			Handler:    _Access_CheckUser_Handler,
+		},
+		{
+			MethodName: "ListNodes",
+			Handler:    _Access_ListNodes_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

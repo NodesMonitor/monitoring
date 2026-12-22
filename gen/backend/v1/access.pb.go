@@ -23,6 +23,94 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+type FleetRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FleetRequest) Reset() {
+	*x = FleetRequest{}
+	mi := &file_backend_v1_access_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FleetRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FleetRequest) ProtoMessage() {}
+
+func (x *FleetRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_backend_v1_access_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FleetRequest.ProtoReflect.Descriptor instead.
+func (*FleetRequest) Descriptor() ([]byte, []int) {
+	return file_backend_v1_access_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *FleetRequest) GetSession() string {
+	if x != nil {
+		return x.Session
+	}
+	return ""
+}
+
+type Fleet struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	NodeIds       []string               `protobuf:"bytes,1,rep,name=node_ids,json=nodeIds,proto3" json:"node_ids,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Fleet) Reset() {
+	*x = Fleet{}
+	mi := &file_backend_v1_access_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Fleet) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Fleet) ProtoMessage() {}
+
+func (x *Fleet) ProtoReflect() protoreflect.Message {
+	mi := &file_backend_v1_access_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Fleet.ProtoReflect.Descriptor instead.
+func (*Fleet) Descriptor() ([]byte, []int) {
+	return file_backend_v1_access_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *Fleet) GetNodeIds() []string {
+	if x != nil {
+		return x.NodeIds
+	}
+	return nil
+}
+
 type UserRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Session       string                 `protobuf:"bytes,1,opt,name=session,proto3" json:"session,omitempty"`
@@ -33,7 +121,7 @@ type UserRequest struct {
 
 func (x *UserRequest) Reset() {
 	*x = UserRequest{}
-	mi := &file_backend_v1_access_proto_msgTypes[0]
+	mi := &file_backend_v1_access_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -45,7 +133,7 @@ func (x *UserRequest) String() string {
 func (*UserRequest) ProtoMessage() {}
 
 func (x *UserRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_backend_v1_access_proto_msgTypes[0]
+	mi := &file_backend_v1_access_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -58,7 +146,7 @@ func (x *UserRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UserRequest.ProtoReflect.Descriptor instead.
 func (*UserRequest) Descriptor() ([]byte, []int) {
-	return file_backend_v1_access_proto_rawDescGZIP(), []int{0}
+	return file_backend_v1_access_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *UserRequest) GetSession() string {
@@ -80,15 +168,20 @@ var File_backend_v1_access_proto protoreflect.FileDescriptor
 const file_backend_v1_access_proto_rawDesc = "" +
 	"\n" +
 	"\x17backend/v1/access.proto\x12\n" +
-	"backend.v1\x1a\x18common/v1/identity.proto\x1a\x1bgoogle/protobuf/empty.proto\"@\n" +
+	"backend.v1\x1a\x18common/v1/identity.proto\x1a\x1bgoogle/protobuf/empty.proto\"(\n" +
+	"\fFleetRequest\x12\x18\n" +
+	"\asession\x18\x01 \x01(\tR\asession\"\"\n" +
+	"\x05Fleet\x12\x19\n" +
+	"\bnode_ids\x18\x01 \x03(\tR\anodeIds\"@\n" +
 	"\vUserRequest\x12\x18\n" +
 	"\asession\x18\x01 \x01(\tR\asession\x12\x17\n" +
-	"\anode_id\x18\x02 \x01(\tR\x06nodeId2\xbd\x01\n" +
+	"\anode_id\x18\x02 \x01(\tR\x06nodeId2\xf7\x01\n" +
 	"\x06Access\x128\n" +
 	"\bRegister\x12\x15.common.v1.Enrollment\x1a\x15.common.v1.Credential\x12;\n" +
 	"\n" +
 	"CheckAgent\x12\x15.common.v1.Credential\x1a\x16.google.protobuf.Empty\x12<\n" +
-	"\tCheckUser\x12\x17.backend.v1.UserRequest\x1a\x16.google.protobuf.EmptyB=Z;github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1b\x06proto3"
+	"\tCheckUser\x12\x17.backend.v1.UserRequest\x1a\x16.google.protobuf.Empty\x128\n" +
+	"\tListNodes\x12\x18.backend.v1.FleetRequest\x1a\x11.backend.v1.FleetB=Z;github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1b\x06proto3"
 
 var (
 	file_backend_v1_access_proto_rawDescOnce sync.Once
@@ -102,22 +195,26 @@ func file_backend_v1_access_proto_rawDescGZIP() []byte {
 	return file_backend_v1_access_proto_rawDescData
 }
 
-var file_backend_v1_access_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_backend_v1_access_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
 var file_backend_v1_access_proto_goTypes = []any{
-	(*UserRequest)(nil),   // 0: backend.v1.UserRequest
-	(*v1.Enrollment)(nil), // 1: common.v1.Enrollment
-	(*v1.Credential)(nil), // 2: common.v1.Credential
-	(*emptypb.Empty)(nil), // 3: google.protobuf.Empty
+	(*FleetRequest)(nil),  // 0: backend.v1.FleetRequest
+	(*Fleet)(nil),         // 1: backend.v1.Fleet
+	(*UserRequest)(nil),   // 2: backend.v1.UserRequest
+	(*v1.Enrollment)(nil), // 3: common.v1.Enrollment
+	(*v1.Credential)(nil), // 4: common.v1.Credential
+	(*emptypb.Empty)(nil), // 5: google.protobuf.Empty
 }
 var file_backend_v1_access_proto_depIdxs = []int32{
-	1, // 0: backend.v1.Access.Register:input_type -> common.v1.Enrollment
-	2, // 1: backend.v1.Access.CheckAgent:input_type -> common.v1.Credential
-	0, // 2: backend.v1.Access.CheckUser:input_type -> backend.v1.UserRequest
-	2, // 3: backend.v1.Access.Register:output_type -> common.v1.Credential
-	3, // 4: backend.v1.Access.CheckAgent:output_type -> google.protobuf.Empty
-	3, // 5: backend.v1.Access.CheckUser:output_type -> google.protobuf.Empty
-	3, // [3:6] is the sub-list for method output_type
-	0, // [0:3] is the sub-list for method input_type
+	3, // 0: backend.v1.Access.Register:input_type -> common.v1.Enrollment
+	4, // 1: backend.v1.Access.CheckAgent:input_type -> common.v1.Credential
+	2, // 2: backend.v1.Access.CheckUser:input_type -> backend.v1.UserRequest
+	0, // 3: backend.v1.Access.ListNodes:input_type -> backend.v1.FleetRequest
+	4, // 4: backend.v1.Access.Register:output_type -> common.v1.Credential
+	5, // 5: backend.v1.Access.CheckAgent:output_type -> google.protobuf.Empty
+	5, // 6: backend.v1.Access.CheckUser:output_type -> google.protobuf.Empty
+	1, // 7: backend.v1.Access.ListNodes:output_type -> backend.v1.Fleet
+	4, // [4:8] is the sub-list for method output_type
+	0, // [0:4] is the sub-list for method input_type
 	0, // [0:0] is the sub-list for extension type_name
 	0, // [0:0] is the sub-list for extension extendee
 	0, // [0:0] is the sub-list for field type_name
@@ -134,7 +231,7 @@ func file_backend_v1_access_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_backend_v1_access_proto_rawDesc), len(file_backend_v1_access_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
