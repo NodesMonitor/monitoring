@@ -1,0 +1,102 @@
+package main
+
+import (
+	"context"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"math"
+	"time"
+
+	pb "github.com/NodesMonitor/monitoring/gen/agent/v1"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+//go:embed migrations/001_metrics.sql
+var schema string
+
+func migrate(ctx context.Context, db *pgxpool.Pool) error {
+	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(4102)"); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS migrations(version int PRIMARY KEY)"); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, "INSERT INTO migrations VALUES(1) ON CONFLICT DO NOTHING")
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		_, err = tx.Exec(ctx, schema)
+		return err
+	})
+}
+
+func valid(s *pb.Sample) bool {
+	return s.NodeId != "" && len(s.SessionId) > 0 && len(s.SessionId) <= 64 &&
+		s.Sequence > 0 && s.Sequence <= math.MaxInt64 && s.MeasuredUnixMs > 0 && s.MeasuredUnixMs < 253402300800000 &&
+		len(s.AgentVersion) > 0 && len(s.AgentVersion) <= 64 && len(s.HelperVersion) <= 64 &&
+		s.GetCpuPercent() >= 0 && s.GetCpuPercent() <= 100 && s.GetRamTotalBytes() <= math.MaxInt64 &&
+		s.GetRamUsedBytes() <= math.MaxInt64 && (s.RamTotalBytes == nil || s.GetRamUsedBytes() <= s.GetRamTotalBytes()) &&
+		s.GetUptimeSeconds() <= math.MaxInt64
+}
+
+func save(ctx context.Context, db *pgxpool.Pool, s *pb.Sample, now time.Time) (bool, error) {
+	duplicate := false
+	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, "INSERT INTO receipts VALUES($1,$2,$3) ON CONFLICT DO NOTHING", s.NodeId, s.SessionId, s.Sequence)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			duplicate = true
+			return nil
+		}
+		_, err = tx.Exec(ctx, "INSERT INTO samples VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+			s.NodeId, s.SessionId, s.Sequence, time.UnixMilli(s.MeasuredUnixMs), now, s.CpuPercent, s.RamUsedBytes,
+			s.RamTotalBytes, s.UptimeSeconds, s.AgentVersion, s.HelperVersion, s.Historical)
+		if err != nil || s.Historical {
+			return err
+		}
+		_, err = tx.Exec(ctx, `INSERT INTO latest VALUES($1,$2,$3)
+    ON CONFLICT(node_id) DO UPDATE SET received_at=excluded.received_at,sample=excluded.sample
+    WHERE latest.received_at < excluded.received_at`, s.NodeId, now, s)
+		return err
+	})
+	return duplicate, err
+}
+
+type snapshot struct {
+	Status   string          `json:"status"`
+	Received *time.Time      `json:"received_at"`
+	Sample   json.RawMessage `json:"sample"`
+}
+
+func state(received, started, now time.Time) string {
+	switch {
+	case received.IsZero():
+		return "waiting"
+	case received.Before(started):
+		return "unknown"
+	case now.Sub(received) >= 90*time.Second:
+		return "offline"
+	case now.Sub(received) >= 45*time.Second:
+		return "unstable"
+	default:
+		return "online"
+	}
+}
+
+func (m *monitor) latest(ctx context.Context, id string) (snapshot, error) {
+	var s snapshot
+	err := m.db.QueryRow(ctx, "SELECT received_at,sample FROM latest WHERE node_id=$1", id).Scan(&s.Received, &s.Sample)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return snapshot{Status: "waiting"}, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	s.Status = state(*s.Received, m.started, time.Now())
+	return s, nil
+}
