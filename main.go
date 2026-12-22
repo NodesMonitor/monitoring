@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"log"
@@ -37,13 +38,39 @@ func (m *monitor) Register(ctx context.Context, req *common.Enrollment) (*common
 	return m.auth.Register(ctx, req)
 }
 
+func (m *monitor) checkAgent(parent context.Context, cred *common.Credential) error {
+	ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+	_, err := m.auth.CheckAgent(ctx, cred)
+	cancel()
+	switch status.Code(err) {
+	case codes.Unavailable, codes.DeadlineExceeded:
+		// Read the current enrollment through the narrowly scoped Backend
+		// function. Never turn a denial into an authorization cache hit.
+		ctx, cancel = context.WithTimeout(parent, 2*time.Second)
+		defer cancel()
+		sum := sha256.Sum256([]byte(cred.Key))
+		var ok bool
+		if queryErr := m.db.QueryRow(ctx, "SELECT backend.agent_authorized($1::uuid,$2)", cred.NodeId, sum[:]).Scan(&ok); queryErr != nil {
+			return status.Error(codes.Unavailable, "credential check unavailable")
+		}
+		if !ok {
+			return status.Error(codes.Unauthenticated, "invalid credential")
+		}
+		return nil
+	default:
+		return err
+	}
+}
+
 func (m *monitor) Connect(stream pb.Telemetry_ConnectServer) error {
 	headers := metadata.ValueFromIncomingContext(stream.Context(), "authorization")
 	if len(headers) != 1 || !strings.HasPrefix(headers[0], "Bearer ") {
 		return status.Error(codes.Unauthenticated, "missing key")
 	}
 	cred := &common.Credential{Key: strings.TrimPrefix(headers[0], "Bearer ")}
-	verified := false
+	if cred.Key == "" {
+		return status.Error(codes.Unauthenticated, "missing key")
+	}
 	for {
 		sample, err := stream.Recv()
 		if err == io.EOF {
@@ -62,23 +89,15 @@ func (m *monitor) Connect(stream pb.Telemetry_ConnectServer) error {
 		if sample.NodeId != cred.NodeId {
 			return status.Error(codes.PermissionDenied, "node mismatch")
 		}
-		ctx, cancel := context.WithTimeout(stream.Context(), 3*time.Second)
-		_, err = m.auth.CheckAgent(ctx, cred)
-		cancel()
-		if err != nil {
-			code := status.Code(err)
-			if !verified || (code != codes.Unavailable && code != codes.DeadlineExceeded) {
-				return err
-			}
-		} else {
-			verified = true
+		if err = m.checkAgent(stream.Context(), cred); err != nil {
+			return err
 		}
 		duplicate, err := save(stream.Context(), m.db, sample, received)
 		if err != nil {
 			log.Printf("store: %v", err)
 			return status.Error(codes.Unavailable, "storage unavailable")
 		}
-		if err = stream.Send(&pb.Receipt{Sequence: sample.Sequence, Duplicate: duplicate}); err != nil {
+		if err = stream.Send(&pb.Receipt{Sequence: sample.Sequence, SessionId: sample.SessionId, Duplicate: duplicate}); err != nil {
 			return err
 		}
 	}
