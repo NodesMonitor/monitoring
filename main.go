@@ -177,6 +177,8 @@ func main() {
 	pb.RegisterTelemetryServer(server, m)
 	go func() { log.Fatal(server.Serve(listener)) }()
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ws/fleet", m.watchFleet)
+	mux.HandleFunc("GET /metrics/trend", m.fleetTrend)
 	mux.HandleFunc("GET /metrics/{id}", m.metrics)
 	mux.HandleFunc("GET /ws/{id}", m.watch)
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {

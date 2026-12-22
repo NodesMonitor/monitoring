@@ -63,4 +63,24 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 	if err = db.QueryRow(ctx, "SELECT count(*) FROM samples WHERE node_id=$1", id).Scan(&count); err != nil || count != 2 {
 		t.Fatalf("count=%d err=%v", count, err)
 	}
+	other := "00000000-0000-0000-0000-000000000001"
+	fleet, err := m.snapshots(ctx, []string{id, other})
+	if err != nil || fleet[id].Status != "online" || fleet[other].Status != "waiting" {
+		t.Fatalf("fleet: %v %v", fleet, err)
+	}
+	empty, err := m.snapshots(ctx, []string{other})
+	if _, leaked := empty[id]; err != nil || leaked {
+		t.Fatal("unexpected node", err)
+	}
+	cpu := 12.5
+	s.CpuPercent = &cpu
+	s.Sequence = 3
+	s.MeasuredUnixMs = start.Add(-time.Minute).UnixMilli()
+	if _, err = save(ctx, db, s, start); err != nil {
+		t.Fatal(err)
+	}
+	points, err := m.trend(ctx, []string{id}, 1)
+	if err != nil || len(points) != 60 || points[58].CPU == nil || *points[58].CPU != cpu || points[58].RAM != nil || points[0].CPU != nil {
+		t.Fatalf("trend: %v %v", points, err)
+	}
 }
