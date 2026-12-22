@@ -1,0 +1,13 @@
+syntax = "proto3";
+package common.v1;
+option go_package = "github.com/NodesMonitor/monitoring/gen/common/v1;commonv1";
+
+message Enrollment {
+  string node_id = 1;
+  string token = 2;
+  string agent_version = 3;
+}
+message Credential {
+  string node_id = 1;
+  string key = 2;
+}

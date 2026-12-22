@@ -26,3 +26,4 @@ Thumbs.db
 /coverage.html
 /go.work
 /go.work.sum
+/gen/python/

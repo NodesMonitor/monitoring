@@ -1,0 +1,15 @@
+syntax = "proto3";
+package backend.v1;
+option go_package = "github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1";
+import "common/v1/identity.proto";
+import "google/protobuf/empty.proto";
+
+service Access {
+  rpc Register(common.v1.Enrollment) returns (common.v1.Credential);
+  rpc CheckAgent(common.v1.Credential) returns (google.protobuf.Empty);
+  rpc CheckUser(UserRequest) returns (google.protobuf.Empty);
+}
+message UserRequest {
+  string session = 1;
+  string node_id = 2;
+}

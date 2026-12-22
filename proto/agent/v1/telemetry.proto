@@ -1,0 +1,27 @@
+syntax = "proto3";
+package agent.v1;
+option go_package = "github.com/NodesMonitor/monitoring/gen/agent/v1;agentv1";
+import "common/v1/identity.proto";
+
+service Telemetry {
+  rpc Register(common.v1.Enrollment) returns (common.v1.Credential);
+  // The key is passed in the authorization metadata. Failures use gRPC status.
+  rpc Connect(stream Sample) returns (stream Receipt);
+}
+message Sample {
+  string node_id = 1;
+  string session_id = 2;
+  uint64 sequence = 3;
+  string agent_version = 4;
+  int64 measured_unix_ms = 5;
+  optional double cpu_percent = 6;
+  optional uint64 ram_used_bytes = 7;
+  optional uint64 ram_total_bytes = 8;
+  optional uint64 uptime_seconds = 9;
+  bool historical = 10;
+  string helper_version = 11;
+}
+message Receipt {
+  uint64 sequence = 1;
+  bool duplicate = 2;
+}
