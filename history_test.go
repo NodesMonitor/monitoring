@@ -25,6 +25,14 @@ func TestHistoryGapsAndAccess(t *testing.T) {
 		t.Fatal(h, err)
 	}
 	p := h.Series[0].Points
+	sparks, err := m.sparks(ctx, []string{id}, now)
+	if err != nil || sparks[id] == nil || sparks[id].CPU[29] == nil || *sparks[id].CPU[29] != 20 || sparks[id].RAM[29] != nil || sparks[id].CPU[27] != nil {
+		t.Fatal(sparks, err)
+	}
+	hidden, err := m.sparks(ctx, []string{"00000000-0000-0000-0000-000000000001"}, now)
+	if err != nil || len(hidden) != 0 {
+		t.Fatal(hidden, err)
+	}
 	if p[57] == nil || *p[57] != (intervalStats{5, 0, 10, 2}) || p[58] != nil || p[59] == nil || p[59].Average != 20 {
 		t.Fatal(p)
 	}
