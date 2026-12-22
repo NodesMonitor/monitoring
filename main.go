@@ -181,6 +181,7 @@ func main() {
 	mux.HandleFunc("GET /ws/fleet", m.watchFleet)
 	mux.HandleFunc("GET /metrics/trend", m.fleetTrend)
 	mux.HandleFunc("GET /metrics/{id}", m.metrics)
+	mux.HandleFunc("GET /metrics/{id}/history", m.nodeHistory)
 	mux.HandleFunc("GET /ws/{id}", m.watch)
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
 		if db.Ping(r.Context()) != nil {

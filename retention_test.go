@@ -74,6 +74,10 @@ func TestHistoryTiers(t *testing.T) {
 	check(3, 5, 3, 20, 20)
 	check(8, 15, 3, 20, 20)
 	check(31, 60, 3, 20, 20)
+	h, err := m.history(ctx, id, windows["90d"], metricGroups["network"], start.Add(31*day))
+	if err != nil || len(h.Series) != 2 || h.Series[0].Resource != "ens3" || h.Series[0].Points[235] == nil || *h.Series[0].Points[235] != (intervalStats{20, 10, 30, 3}) {
+		t.Fatalf("archived rates: %v %v", h, err)
+	}
 	check(365, 60, 3, 20, 20)
 	if _, err := m.maintain(ctx, start.Add(366*day)); err != nil {
 		t.Fatal(err)
