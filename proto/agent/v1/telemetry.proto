@@ -20,6 +20,55 @@ message Sample {
   optional uint64 uptime_seconds = 9;
   bool historical = 10;
   string helper_version = 11;
+  optional uint64 swap_used_bytes = 12;
+  optional uint64 swap_total_bytes = 13;
+  repeated double load_average = 14; // 1, 5, 15 minutes, or empty
+  SystemInfo system = 15; // On connect and change
+  repeated Interface interfaces = 16;
+  DiskSample disks = 17; // Every 60 seconds
+  AgentUsage agent_usage = 18;
+}
+message SystemInfo {
+  string os = 1;
+  string kernel = 2;
+  string architecture = 3;
+  string cpu_model = 4;
+  uint32 logical_cpus = 5;
+}
+// Input/output means receive/transmit for networks and read/write for disks.
+message Counters {
+  optional uint64 input_bytes = 1;
+  optional uint64 output_bytes = 2;
+  optional uint64 input_delta_bytes = 3;
+  optional uint64 output_delta_bytes = 4;
+  optional uint64 elapsed_ms = 5;
+}
+message Interface {
+  string name = 1;
+  uint32 index = 2;
+  Counters traffic = 3;
+}
+message Filesystem {
+  string mount = 1;
+  string type = 2;
+  optional uint64 total_bytes = 3;
+  optional uint64 used_bytes = 4;
+  optional uint64 available_bytes = 5;
+}
+message Device {
+  string name = 1;
+  Counters io = 2;
+}
+message DiskSample {
+  int64 measured_unix_ms = 1;
+  repeated Filesystem filesystems = 2;
+  repeated Device devices = 3;
+}
+message AgentUsage {
+  optional double cpu_percent = 1; // Relative to one logical CPU
+  optional uint64 rss_bytes = 2;
+  Counters traffic = 3;
+  optional uint64 buffer_bytes = 4;
 }
 message Receipt {
   uint64 sequence = 1;
