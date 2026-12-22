@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -86,6 +87,7 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 	s.Historical = false
 	s.Sequence = 4
 	s.System = &pb.SystemInfo{Os: "Debian"}
+	s.AgentUsage = &pb.AgentUsage{RssBytes: new(uint64)}
 	s.Disks = &pb.DiskSample{MeasuredUnixMs: start.UnixMilli()}
 	s.LoadAverage = []float64{0, 1, 2}
 	s.SwapTotalBytes = new(uint64)
@@ -108,5 +110,15 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 	err = db.QueryRow(ctx, "SELECT count(*) FROM samples WHERE node_id=$1 AND disks IS NOT NULL AND load_average[1]=0 AND swap_total_bytes=0", id).Scan(&count)
 	if err != nil || count != 1 {
 		t.Fatalf("duplicate disk sample: %d %v", count, err)
+	}
+	fleet, err = m.snapshots(ctx, []string{id})
+	var summary map[string]any
+	if err != nil || json.Unmarshal(fleet[id].Sample, &summary) != nil || summary["has_resources"] != true || summary["agent_usage"] != nil || summary["swap_total_bytes"] != nil {
+		t.Fatal("invalid fleet summary", summary, err)
+	}
+	full, err := m.latest(ctx, id)
+	var detail pb.Sample
+	if err != nil || json.Unmarshal(full.Sample, &detail) != nil || detail.AgentUsage == nil || detail.SwapTotalBytes == nil {
+		t.Fatal("missing full metrics", err)
 	}
 }

@@ -33,7 +33,11 @@ func (m *monitor) snapshots(ctx context.Context, ids []string) (map[string]snaps
 	if len(ids) == 0 {
 		return result, nil
 	}
-	rows, err := m.db.Query(ctx, "SELECT node_id::text,received_at,sample FROM latest WHERE node_id=ANY($1::uuid[])", ids)
+	// Full host resources are fetched from /metrics/{id} for the visible node.
+	rows, err := m.db.Query(ctx, `SELECT node_id::text,received_at,
+		(sample - ARRAY['system','interfaces','disks','agent_usage','swap_total_bytes','swap_used_bytes','load_average'])
+		|| jsonb_build_object('has_resources',sample ? 'agent_usage')
+		FROM latest WHERE node_id=ANY($1::uuid[])`, ids)
 	if err != nil {
 		return nil, err
 	}
