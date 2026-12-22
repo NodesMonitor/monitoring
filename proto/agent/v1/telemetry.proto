@@ -69,8 +69,13 @@ message AgentUsage {
   optional uint64 rss_bytes = 2;
   Counters traffic = 3;
   optional uint64 buffer_bytes = 4;
+  optional uint64 buffer_limit_bytes = 5;
+  optional uint64 buffer_samples = 6;
+  optional uint64 dropped_samples = 7;
+  optional bool buffer_writable = 8;
 }
 message Receipt {
   uint64 sequence = 1;
   bool duplicate = 2;
+  string session_id = 3;
 }
