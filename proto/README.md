@@ -1,6 +1,8 @@
 # Контракты NodeMonitor
 
-Этот каталог — единый источник Protobuf-контрактов для Monitoring, Agent и Backend. Файлы схем добавляются вместе с первыми сообщениями.
+Этот каталог — единый источник Protobuf-контрактов для Monitoring, Agent и Backend. Ошибки передаются штатными кодами gRPC. Отсутствующие показания представлены полями optional.
+
+Для обновления из корня monitoring запустите `sh proto/generate.sh`. Первая версия проверена с protoc 36.2, protoc-gen-go 1.36.12, protoc-gen-go-grpc 1.6.2 и grpcio-tools 1.86.1. Go-код находится в gen, Python-код в gen/python. Перед выпуском сверьте снимки gen/agent и gen/common в agent/third_party/monitoring/gen, а gen/python/backend и gen/python/common — с backend. Запишите точный commit схем в PROTOCOL_VERSION обоих потребителей.
 
 | Каталог | Назначение |
 | --- | --- |
