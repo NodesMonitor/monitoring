@@ -19,6 +19,9 @@ var schema string
 //go:embed migrations/002_resources.sql
 var resourcesSchema string
 
+//go:embed migrations/003_history.sql
+var historySchema string
+
 func migrate(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(4102)"); err != nil {
@@ -27,7 +30,7 @@ func migrate(ctx context.Context, db *pgxpool.Pool) error {
 		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS migrations(version int PRIMARY KEY)"); err != nil {
 			return err
 		}
-		for i, sql := range []string{schema, resourcesSchema} {
+		for i, sql := range []string{schema, resourcesSchema, historySchema} {
 			tag, err := tx.Exec(ctx, "INSERT INTO migrations VALUES($1) ON CONFLICT DO NOTHING", i+1)
 			if err != nil {
 				return err
@@ -54,7 +57,7 @@ func valid(s *pb.Sample) bool {
 func save(ctx context.Context, db *pgxpool.Pool, s *pb.Sample, now time.Time) (bool, error) {
 	duplicate := false
 	err := pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, "INSERT INTO receipts VALUES($1,$2,$3) ON CONFLICT DO NOTHING", s.NodeId, s.SessionId, s.Sequence)
+		tag, err := tx.Exec(ctx, "INSERT INTO receipts(node_id,session_id,sequence) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", s.NodeId, s.SessionId, s.Sequence)
 		if err != nil {
 			return err
 		}

@@ -169,6 +169,7 @@ func main() {
 		log.Fatal(err)
 	}
 	m := &monitor{db: db, auth: access.NewAccessClient(client), started: time.Now()}
+	go m.retention(ctx)
 	listener, err := net.Listen("tcp", ":9090")
 	if err != nil {
 		log.Fatal(err)

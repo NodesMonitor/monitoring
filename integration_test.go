@@ -13,7 +13,8 @@ import (
 )
 
 // This test runs against a disposable Compose database with an isolated volume.
-func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
+func testDatabase(t *testing.T) (*monitor, string) {
+	t.Helper()
 	if os.Getenv("NM_TEST_DB") != "1" {
 		t.Skip("requires a disposable TimescaleDB instance")
 	}
@@ -31,7 +32,7 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	t.Cleanup(db.Close)
 	if err = migrate(ctx, db); err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +43,13 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 	if err = db.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
+	return &monitor{db: db}, id
+}
+
+func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
+	ctx := context.Background()
+	m, id := testDatabase(t)
+	db := m.db
 	start := time.Now().UTC().Truncate(time.Millisecond)
 	s := &pb.Sample{NodeId: id, SessionId: "test", Sequence: 2, AgentVersion: "test", MeasuredUnixMs: start.UnixMilli()}
 	for i, want := range []bool{false, true, false} {
@@ -55,7 +63,7 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 			t.Fatalf("step %d: duplicate=%t err=%v", i, dup, err)
 		}
 	}
-	m := &monitor{db: db, started: start}
+	m.started = start
 	current, err := m.latest(ctx, id)
 	if err != nil || current.Received == nil || !current.Received.Equal(start) {
 		t.Fatalf("heartbeat was changed: %v %v", current, err)
