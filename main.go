@@ -173,7 +173,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := grpc.NewServer(grpc.MaxRecvMsgSize(8192))
+	server := grpc.NewServer(grpc.MaxRecvMsgSize(128 << 10))
 	pb.RegisterTelemetryServer(server, m)
 	go func() { log.Fatal(server.Serve(listener)) }()
 	mux := http.NewServeMux()

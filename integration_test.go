@@ -83,4 +83,30 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 	if err != nil || len(points) != 60 || points[58].CPU == nil || *points[58].CPU != cpu || points[58].RAM != nil || points[0].CPU != nil {
 		t.Fatalf("trend: %v %v", points, err)
 	}
+	s.Historical = false
+	s.Sequence = 4
+	s.System = &pb.SystemInfo{Os: "Debian"}
+	s.Disks = &pb.DiskSample{MeasuredUnixMs: start.UnixMilli()}
+	s.LoadAverage = []float64{0, 1, 2}
+	s.SwapTotalBytes = new(uint64)
+	for i := 0; i < 3; i++ {
+		if i == 2 {
+			s.SessionId = "another"
+		}
+		if _, err = save(ctx, db, s, start.Add(time.Duration(i+1)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+		var hasDisks, hasOS, hasZero bool
+		err = db.QueryRow(ctx, `SELECT sample ? 'disks',sample ? 'system', sample->>'swap_total_bytes'='0' FROM latest WHERE node_id=$1`, id).Scan(&hasDisks, &hasOS, &hasZero)
+		if err != nil || hasDisks != (i < 2) || hasOS != (i < 2) || !hasZero {
+			t.Fatalf("resources %d: %v %v %v %v", i, hasDisks, hasOS, hasZero, err)
+		}
+		s.System = nil
+		s.Disks = nil
+		s.Sequence++
+	}
+	err = db.QueryRow(ctx, "SELECT count(*) FROM samples WHERE node_id=$1 AND disks IS NOT NULL AND load_average[1]=0 AND swap_total_bytes=0", id).Scan(&count)
+	if err != nil || count != 1 {
+		t.Fatalf("duplicate disk sample: %d %v", count, err)
+	}
 }

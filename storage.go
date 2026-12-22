@@ -16,6 +16,9 @@ import (
 //go:embed migrations/001_metrics.sql
 var schema string
 
+//go:embed migrations/002_resources.sql
+var resourcesSchema string
+
 func migrate(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(4102)"); err != nil {
@@ -24,12 +27,18 @@ func migrate(ctx context.Context, db *pgxpool.Pool) error {
 		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS migrations(version int PRIMARY KEY)"); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, "INSERT INTO migrations VALUES(1) ON CONFLICT DO NOTHING")
-		if err != nil || tag.RowsAffected() == 0 {
-			return err
+		for i, sql := range []string{schema, resourcesSchema} {
+			tag, err := tx.Exec(ctx, "INSERT INTO migrations VALUES($1) ON CONFLICT DO NOTHING", i+1)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() > 0 {
+				if _, err = tx.Exec(ctx, sql); err != nil {
+					return err
+				}
+			}
 		}
-		_, err = tx.Exec(ctx, schema)
-		return err
+		return nil
 	})
 }
 
@@ -39,7 +48,7 @@ func valid(s *pb.Sample) bool {
 		len(s.AgentVersion) > 0 && len(s.AgentVersion) <= 64 && len(s.HelperVersion) <= 64 &&
 		s.GetCpuPercent() >= 0 && s.GetCpuPercent() <= 100 && s.GetRamTotalBytes() <= math.MaxInt64 &&
 		s.GetRamUsedBytes() <= math.MaxInt64 && (s.RamTotalBytes == nil || s.GetRamUsedBytes() <= s.GetRamTotalBytes()) &&
-		s.GetUptimeSeconds() <= math.MaxInt64
+		s.GetUptimeSeconds() <= math.MaxInt64 && validResources(s)
 }
 
 func save(ctx context.Context, db *pgxpool.Pool, s *pb.Sample, now time.Time) (bool, error) {
@@ -53,14 +62,22 @@ func save(ctx context.Context, db *pgxpool.Pool, s *pb.Sample, now time.Time) (b
 			duplicate = true
 			return nil
 		}
-		_, err = tx.Exec(ctx, "INSERT INTO samples VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+		_, err = tx.Exec(ctx, `INSERT INTO samples
+			(node_id,session_id,sequence,measured_at,received_at,cpu_percent,ram_used_bytes,
+			ram_total_bytes,uptime_seconds,agent_version,helper_version,historical,
+			swap_used_bytes,swap_total_bytes,load_average,system_info,interfaces,disks,agent_usage)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 			s.NodeId, s.SessionId, s.Sequence, time.UnixMilli(s.MeasuredUnixMs), now, s.CpuPercent, s.RamUsedBytes,
-			s.RamTotalBytes, s.UptimeSeconds, s.AgentVersion, s.HelperVersion, s.Historical)
+			s.RamTotalBytes, s.UptimeSeconds, s.AgentVersion, s.HelperVersion, s.Historical,
+			s.SwapUsedBytes, s.SwapTotalBytes, s.LoadAverage, s.System, s.Interfaces, s.Disks, s.AgentUsage)
 		if err != nil || s.Historical {
 			return err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO latest VALUES($1,$2,$3)
-    ON CONFLICT(node_id) DO UPDATE SET received_at=excluded.received_at,sample=excluded.sample
+    ON CONFLICT(node_id) DO UPDATE SET received_at=excluded.received_at,
+    sample=CASE WHEN latest.sample->>'session_id'=excluded.sample->>'session_id' THEN
+      jsonb_strip_nulls(jsonb_build_object('system', latest.sample->'system', 'disks', latest.sample->'disks'))
+      || excluded.sample ELSE excluded.sample END
     WHERE latest.received_at < excluded.received_at`, s.NodeId, now, s)
 		return err
 	})
