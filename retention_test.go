@@ -16,6 +16,7 @@ func TestHistoryTiers(t *testing.T) {
 		c := &pb.Counters{InputBytes: &delta, OutputBytes: new(uint64), InputDeltaBytes: &delta, OutputDeltaBytes: new(uint64), ElapsedMs: &ms}
 		s := &pb.Sample{NodeId: id, SessionId: "test", Sequence: seq, AgentVersion: "test", MeasuredUnixMs: at.UnixMilli(), Historical: true,
 			CpuPercent: &cpu, RamTotalBytes: new(uint64(100)), RamUsedBytes: new(uint64(40)), SwapTotalBytes: new(uint64),
+			AgentUsage:  &pb.AgentUsage{BufferBytes: new((seq - 1) * 4096), BufferSamples: new(seq - 1), BufferWritable: new(true)},
 			LoadAverage: []float64{1, 2, 3}, Interfaces: []*pb.Interface{{Name: "ens3", Index: 2, Traffic: c}},
 			Disks: &pb.DiskSample{MeasuredUnixMs: at.UnixMilli(), Devices: []*pb.Device{{Name: "vda", Io: c}},
 				Filesystems: []*pb.Filesystem{{Mount: "/", Type: "ext4", UsedBytes: new(uint64(2)), TotalBytes: new(uint64(8)), AvailableBytes: new(uint64(5))}}}}
@@ -74,6 +75,10 @@ func TestHistoryTiers(t *testing.T) {
 	check(3, 5, 3, 20, 20)
 	check(8, 15, 3, 20, 20)
 	check(31, 60, 3, 20, 20)
+	queue, err := m.history(ctx, id, windows["90d"], metricGroups["agent"], start.Add(31*day))
+	if err != nil || len(queue.Series) != 2 || queue.Series[0].Metric != "buffer_bytes" || queue.Series[0].Points[235] == nil || *queue.Series[0].Points[235] != (intervalStats{4096, 0, 8192, 3}) || queue.Series[1].Points[235].Average != 1 {
+		t.Fatalf("archived queue stats: %v %v", queue, err)
+	}
 	h, err := m.history(ctx, id, windows["90d"], metricGroups["network"], start.Add(31*day))
 	if err != nil || len(h.Series) != 2 || h.Series[0].Resource != "ens3" || h.Series[0].Points[235] == nil || *h.Series[0].Points[235] != (intervalStats{20, 10, 30, 3}) {
 		t.Fatalf("archived rates: %v %v", h, err)

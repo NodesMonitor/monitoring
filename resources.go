@@ -39,6 +39,9 @@ func validResources(s *pb.Sample) bool {
 	if a := s.AgentUsage; a != nil && (!(a.GetCpuPercent() >= 0 && a.GetCpuPercent() <= math.MaxFloat64) || (a.Traffic != nil && !validCounters(a.Traffic))) {
 		return false
 	}
+	if a := s.AgentUsage; a != nil && a.BufferLimitBytes != nil && (a.GetBufferLimitBytes() == 0 || a.GetBufferBytes() > a.GetBufferLimitBytes()) {
+		return false
+	}
 	if len(s.Interfaces) > 64 || len(s.Disks.GetDevices()) > 64 || len(s.Disks.GetFilesystems()) > 64 {
 		return false
 	}

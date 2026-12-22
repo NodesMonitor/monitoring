@@ -16,7 +16,7 @@ var windows = map[string]window{
 var metricGroups = map[string][]string{
 	"memory": {"cpu", "ram", "swap"}, "load": {"load1", "load5", "load15"},
 	"network": {"rx", "tx"}, "disk": {"disk"}, "io": {"read", "write"},
-	"agent": {"agent_cpu", "agent_rss", "agent_rx", "agent_tx"},
+	"agent": {"agent_cpu", "agent_rss", "agent_rx", "agent_tx", "buffer_bytes", "buffer_samples"},
 }
 
 type intervalStats struct {
