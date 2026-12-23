@@ -100,7 +100,20 @@ func (m *monitor) Connect(stream pb.Telemetry_ConnectServer) error {
 			log.Printf("store: %v", err)
 			return status.Error(codes.Unavailable, "storage unavailable")
 		}
-		if err = stream.Send(&pb.Receipt{Sequence: sample.Sequence, SessionId: sample.SessionId, Duplicate: duplicate}); err != nil {
+		ack := &pb.Receipt{Sequence: sample.Sequence, SessionId: sample.SessionId, Duplicate: duplicate}
+		if !duplicate && !sample.Historical && sample.UpdateArch != "" {
+			// A temporary control-plane failure must not discard a durable telemetry receipt.
+			ctx, cancel := context.WithTimeout(stream.Context(), 2*time.Second)
+			job, jobErr := m.auth.ExchangeUpdate(ctx, &access.UpdateRequest{
+				Credential: cred, AgentVersion: sample.AgentVersion, HelperVersion: sample.HelperVersion,
+				Arch: sample.UpdateArch, Result: sample.UpdateResult,
+			})
+			cancel()
+			if jobErr == nil && job.GetNodeId() == cred.NodeId && job.GetId() != "" {
+				ack.UpdateJob = job
+			}
+		}
+		if err = stream.Send(ack); err != nil {
 			return err
 		}
 	}
