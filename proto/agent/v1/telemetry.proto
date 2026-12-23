@@ -2,6 +2,7 @@ syntax = "proto3";
 package agent.v1;
 option go_package = "github.com/NodesMonitor/monitoring/gen/agent/v1;agentv1";
 import "common/v1/identity.proto";
+import "common/v1/update.proto";
 
 service Telemetry {
   rpc Register(common.v1.Enrollment) returns (common.v1.Credential);
@@ -27,6 +28,8 @@ message Sample {
   repeated Interface interfaces = 16;
   DiskSample disks = 17; // Every 60 seconds
   AgentUsage agent_usage = 18;
+  string update_arch = 19; // Empty until the trusted Helper is provisioned.
+  common.v1.UpdateResult update_result = 20;
 }
 message SystemInfo {
   string os = 1;
@@ -78,4 +81,5 @@ message Receipt {
   uint64 sequence = 1;
   bool duplicate = 2;
   string session_id = 3;
+  common.v1.UpdateJob update_job = 4;
 }

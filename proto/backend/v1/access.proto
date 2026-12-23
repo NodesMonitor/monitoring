@@ -2,6 +2,7 @@ syntax = "proto3";
 package backend.v1;
 option go_package = "github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1";
 import "common/v1/identity.proto";
+import "common/v1/update.proto";
 import "google/protobuf/empty.proto";
 
 service Access {
@@ -9,6 +10,14 @@ service Access {
   rpc CheckAgent(common.v1.Credential) returns (google.protobuf.Empty);
   rpc CheckUser(UserRequest) returns (google.protobuf.Empty);
   rpc ListNodes(FleetRequest) returns (Fleet);
+  rpc ExchangeUpdate(UpdateRequest) returns (common.v1.UpdateJob);
+}
+message UpdateRequest {
+  common.v1.Credential credential = 1;
+  string agent_version = 2;
+  string helper_version = 3;
+  string arch = 4;
+  common.v1.UpdateResult result = 5;
 }
 message FleetRequest { string session = 1; }
 message Fleet { repeated string node_ids = 1; }

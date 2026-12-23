@@ -1,0 +1,17 @@
+syntax = "proto3";
+package common.v1;
+option go_package = "github.com/NodesMonitor/monitoring/gen/common/v1;commonv1";
+
+message UpdateJob {
+  string id = 1;
+  string node_id = 2;
+  string component = 3; // agent or helper
+  string version = 4;
+}
+
+message UpdateResult {
+  string id = 1;
+  string stage = 2;
+  string reason = 3;
+  bool rolled_back = 4;
+}
