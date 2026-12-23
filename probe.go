@@ -4,17 +4,20 @@ import (
 	"context"
 	"net"
 	"net/netip"
+	"sort"
 	"strings"
 	"time"
 )
 
-// Require an exact operator-approved IP:port. Never resolve a user-supplied host.
-func permitted(target, list string) bool {
-	addr, err := netip.ParseAddrPort(target)
-	if err != nil || addr.String() != target || addr.Port() == 0 {
+// Never resolve user-supplied hostnames.
+func permitted(endpoint, list string) bool {
+	return (target{}).permitted(endpoint, list)
+}
+func publicPeer(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	if err != nil {
 		return false
 	}
-	ip := addr.Addr()
 	if ip.Zone() != "" || !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Is4In6() {
 		return false
 	}
@@ -26,6 +29,9 @@ func permitted(target, list string) bool {
 			return false
 		}
 	}
+	return true
+}
+func containsEndpoint(target, list string) bool {
 	for _, approved := range strings.Split(list, ",") {
 		if target == approved {
 			return true
@@ -34,18 +40,23 @@ func permitted(target, list string) bool {
 	return false
 }
 
+type policy struct {
+	Interval, Timeout, Failures int
+}
 type probeResult struct {
-	at     time.Time
-	status string
+	policy
+	at       time.Time
+	status   string
+	failures int
 }
 type probes struct {
 	allow   string
-	results map[string]probeResult
-	check   func(context.Context, string) string
+	results map[key]probeResult
+	check   func(context.Context, string, time.Duration) string
 }
 
-func dialTCP(ctx context.Context, target string) string {
-	d := net.Dialer{Timeout: 3 * time.Second}
+func dialTCP(ctx context.Context, target string, timeout time.Duration) string {
+	d := net.Dialer{Timeout: timeout}
 	c, err := d.DialContext(ctx, "tcp", target)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -57,26 +68,101 @@ func dialTCP(ctx context.Context, target string) string {
 	return "online"
 }
 
-// Share one result per endpoint, bound concurrency and never queue stale checks.
-func (p *probes) poll(ctx context.Context, targets []target, now time.Time) {
-	due := make(map[string]bool)
-	for _, n := range targets {
-		if permitted(n.TCP, p.allow) && now.Sub(p.results[n.TCP].at) >= 30*time.Second {
-			due[n.TCP] = true
+func (n target) permitted(endpoint, list string) bool {
+	addr, err := netip.ParseAddrPort(endpoint)
+	if err != nil || addr.String() != endpoint || addr.Port() == 0 || !publicPeer(addr.Addr().String()) {
+		return false
+	}
+	return containsEndpoint(endpoint, list) || n.Peer == addr.Addr().String()
+}
+func (n target) endpoints() []string {
+	if n.TCP == "" {
+		return nil
+	}
+	return append([]string{n.TCP}, n.Extra...)
+}
+func (n target) settings() policy {
+	return policy{n.Interval, n.Timeout, n.Failures}
+}
+func (p policy) stale() time.Duration { return time.Duration(p.Interval+15) * time.Second }
+func (r probeResult) next(status string, now time.Time) probeResult {
+	if now.Sub(r.at) > r.stale() {
+		r.failures = 0
+		r.status = "unknown"
+	}
+	r.at = now
+	if status != "offline" {
+		r.status = status
+		r.failures = 0
+		return r
+	}
+	r.failures++
+	switch {
+	case r.failures >= r.Failures:
+		r.status = "offline"
+	case r.status == "online" || r.status == "unstable":
+		r.status = "unstable"
+	default:
+		r.status = "unknown"
+	}
+	return r
+}
+
+// Each node has independent consecutive failures. Coalesce identical due dials.
+func (p *probes) poll(ctx context.Context, nodes []target, now time.Time) {
+	type dial struct {
+		endpoint string
+		timeout  int
+	}
+	due := map[dial][]key{}
+	oldest := map[dial]time.Time{}
+	active := map[key]bool{}
+	for _, n := range nodes {
+		for _, addr := range n.endpoints() {
+			k := key{n.ID, "tcp", addr}
+			if active[k] || !n.permitted(addr, p.allow) {
+				continue
+			}
+			active[k] = true
+			cfg := n.settings()
+			r := p.results[k]
+			if r.policy != cfg {
+				r = probeResult{policy: cfg, status: "unknown"}
+				p.results[k] = r
+			}
+			if now.Sub(r.at) < time.Duration(cfg.Interval)*time.Second {
+				continue
+			}
+			d := dial{addr, cfg.Timeout}
+			if len(due[d]) == 0 || r.at.Before(oldest[d]) {
+				oldest[d] = r.at
+			}
+			due[d] = append(due[d], k)
 		}
 	}
-	type result struct{ endpoint, status string }
+	for k := range p.results {
+		if !active[k] {
+			delete(p.results, k)
+		}
+	}
+	queue := make([]dial, 0, len(due))
+	for d := range due {
+		queue = append(queue, d)
+	}
+	sort.Slice(queue, func(i, j int) bool { return oldest[queue[i]].Before(oldest[queue[j]]) })
+	type result struct {
+		d      dial
+		status string
+	}
 	ch := make(chan result, 32)
-	count := 0
-	for endpoint := range due {
-		if count >= cap(ch) {
-			break
-		}
-		count++
-		go func() { ch <- result{endpoint, p.check(ctx, endpoint)} }()
+	queue = queue[:min(len(queue), cap(ch))]
+	for _, d := range queue {
+		go func() { ch <- result{d, p.check(ctx, d.endpoint, time.Duration(d.timeout)*time.Second)} }()
 	}
-	for range count {
-		r := <-ch
-		p.results[r.endpoint] = probeResult{now, r.status}
+	for range queue {
+		res := <-ch
+		for _, k := range due[res.d] {
+			p.results[k] = p.results[k].next(res.status, now)
+		}
 	}
 }

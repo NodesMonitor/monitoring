@@ -12,12 +12,15 @@ import (
 )
 
 type target struct {
-	ID       string
-	Enrolled *time.Time
-	TCP      string
-	Received *time.Time
+	ID                          string
+	Enrolled                    *time.Time
+	TCP                         string
+	Extra                       []string
+	Peer                        string
+	Interval, Timeout, Failures int
+	Received                    *time.Time
 }
-type key struct{ Node, Source string }
+type key struct{ Node, Source, Target string }
 type observation struct {
 	Target, Status string
 	Since          time.Time
@@ -34,7 +37,7 @@ func (s states) record(ctx context.Context, tx pgx.Tx, k key, target, status str
 	}
 	// A disabled source is not loaded by the regular sweep. Retire that marker
 	// too when a target is re-enabled or an agent enrolls again.
-	if _, err := tx.Exec(ctx, `UPDATE observations SET current_state=false WHERE node_id=$1 AND source=$2 AND current_state`, k.Node, k.Source); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE observations SET current_state=false WHERE node_id=$1 AND source=$2 AND target=$3 AND current_state`, k.Node, k.Source, k.Target); err != nil {
 		return err
 	}
 	incident := prev.Incident
@@ -71,7 +74,7 @@ func (s states) record(ctx context.Context, tx pgx.Tx, k key, target, status str
 func (s states) update(ctx context.Context, tx pgx.Tx, nodes []target, p *probes, start, now time.Time) error {
 	seen := make(map[key]bool)
 	for _, n := range nodes {
-		h := key{n.ID, "heartbeat"}
+		h := key{n.ID, "heartbeat", ""}
 		if n.Enrolled != nil && n.Received != nil && !n.Received.Before(*n.Enrolled) {
 			seen[h] = true
 			status := state(*n.Received, start, now)
@@ -88,19 +91,17 @@ func (s states) update(ctx context.Context, tx pgx.Tx, nodes []target, p *probes
 				return err
 			}
 		}
-		t := key{n.ID, "tcp"}
-		if permitted(n.TCP, p.allow) {
-			seen[t] = true
-			if old, ok := s[t]; ok && old.Target != n.TCP {
-				if err := s.record(ctx, tx, t, old.Target, "disabled", now, now); err != nil {
-					return err
-				}
+		for _, addr := range n.endpoints() {
+			t := key{n.ID, "tcp", addr}
+			if !n.permitted(addr, p.allow) {
+				continue
 			}
-			probe := p.results[n.TCP]
-			if probe.at.Before(start) || now.Sub(probe.at) > 45*time.Second {
+			seen[t] = true
+			probe := p.results[t]
+			if probe.at.Before(start) || now.Sub(probe.at) > probe.stale() {
 				probe.status = "unknown"
 			}
-			if err := s.record(ctx, tx, t, n.TCP, probe.status, now, now); err != nil {
+			if err := s.record(ctx, tx, t, addr, probe.status, now, now); err != nil {
 				return err
 			}
 		}
@@ -116,14 +117,19 @@ func (s states) update(ctx context.Context, tx pgx.Tx, nodes []target, p *probes
 }
 
 func (m *monitor) inspect(ctx context.Context, p *probes, now time.Time, first bool) error {
-	rows, err := m.db.Query(ctx, `SELECT n.node_id::text,n.enrolled_at,n.tcp_target,l.received_at
- FROM backend.observation_targets() n LEFT JOIN latest l ON l.node_id=n.node_id`)
+	rows, err := m.db.Query(ctx, `SELECT n.id::text,n.enrolled_at,n.tcp_target,n.tcp_extra,coalesce(n.peer,''),n.tcp_interval,n.tcp_timeout,n.tcp_failures,l.received_at
+ FROM backend.probe_targets() n LEFT JOIN latest l ON l.node_id=n.id`)
 	if err != nil {
 		return err
 	}
 	nodes, err := pgx.CollectRows(rows, pgx.RowToStructByPos[target])
 	if err != nil {
 		return err
+	}
+	if os.Getenv("TCP_PEER_FROM_NGINX") != "1" {
+		for i := range nodes {
+			nodes[i].Peer = ""
+		}
 	}
 	p.poll(ctx, nodes, now)
 	start := m.observingSince()
@@ -149,6 +155,7 @@ func (m *monitor) inspect(ctx context.Context, p *probes, now time.Time, first b
 				rows.Close()
 				return err
 			}
+			k.Target = o.Target
 			s[k] = o
 		}
 		if rows.Err() != nil {
@@ -200,7 +207,7 @@ func (m *monitor) liveStatus(received, now time.Time) string {
 }
 
 func (m *monitor) observe(ctx context.Context) {
-	p := &probes{os.Getenv("TCP_TARGETS"), make(map[string]probeResult), dialTCP}
+	p := &probes{os.Getenv("TCP_TARGETS"), make(map[key]probeResult), dialTCP}
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	first := true

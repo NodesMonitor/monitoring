@@ -16,11 +16,11 @@ func TestTCPConnection(t *testing.T) {
 	}
 	addr := listener.Addr().String()
 	defer listener.Close()
-	if dialTCP(context.Background(), addr) != "online" {
+	if dialTCP(context.Background(), addr, time.Second) != "online" {
 		t.Fatal("expected open port")
 	}
 	listener.Close()
-	if dialTCP(context.Background(), addr) != "offline" {
+	if dialTCP(context.Background(), addr, time.Second) != "offline" {
 		t.Fatal("expected closed port")
 	}
 }
@@ -48,14 +48,14 @@ func TestObservations(t *testing.T) {
 	received := start
 	addr := "1.1.1.1:443"
 	calls := 0
-	p := &probes{addr, map[string]probeResult{}, func(context.Context, string) string {
+	p := &probes{addr, map[key]probeResult{}, func(context.Context, string, time.Duration) string {
 		calls++
 		if calls == 2 {
 			return "offline"
 		}
 		return "online"
 	}}
-	nodes := []target{{id, &start, addr, &received}}
+	nodes := []target{{ID: id, Enrolled: &start, TCP: addr, Received: &received, Interval: 30, Timeout: 3, Failures: 1}}
 	s := states{}
 	tick := func(sec int, status, tcp string) {
 		now := start.Add(time.Duration(sec) * time.Second)
@@ -63,7 +63,7 @@ func TestObservations(t *testing.T) {
 		if err := s.update(ctx, tx, nodes, p, start, now); err != nil {
 			t.Fatal(err)
 		}
-		if s[key{id, "heartbeat"}].Status != status || s[key{id, "tcp"}].Status != tcp {
+		if s[key{id, "heartbeat", ""}].Status != status || s[key{id, "tcp", addr}].Status != tcp {
 			t.Fatalf("%d: %v", sec, s)
 		}
 	}
@@ -79,7 +79,7 @@ func TestObservations(t *testing.T) {
 	tick(149, "unstable", "online")
 	tick(150, "offline", "online")
 	tick(155, "offline", "online")
-	h := key{id, "heartbeat"}
+	h := key{id, "heartbeat", ""}
 	if err := s.record(ctx, tx, h, "", "unknown", start.Add(155*time.Second), start.Add(200*time.Second)); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestObservations(t *testing.T) {
 	tick(205, "online", "online")
 	nodes[0].TCP = ""
 	tick(210, "online", "disabled")
-	delete(s, key{id, "tcp"})
+	delete(s, key{id, "tcp", addr})
 	nodes[0].TCP = addr
 	tick(215, "online", "online")
 	rows, err := tx.Query(ctx, `SELECT source||'.'||action FROM event_outbox WHERE node_id=$1 ORDER BY seq`, id)

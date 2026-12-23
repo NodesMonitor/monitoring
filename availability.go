@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -39,9 +40,9 @@ func (s *stats) ratio(window float64) {
 }
 
 type change struct {
-	Node, Source, Status string
-	Since                time.Time
-	Incident             string
+	Node, Source, Target, Status string
+	Since                        time.Time
+	Incident                     string
 }
 
 // Walk backwards by detection order. A confirmed missed heartbeat moves the
@@ -112,22 +113,67 @@ func summarize(rows []change, from, to time.Time) stats {
 	return s
 }
 
+// A node is down if any configured port is down. Count overlapping outages once.
+// TCP rows arrive newest first. Process all changes of the same sweep together.
+func mergeTCP(rows []change) []change {
+	states := map[string]string{}
+	var incident string
+	var merged []change
+	for i := len(rows) - 1; i >= 0; {
+		at := rows[i].Since
+		for i >= 0 && rows[i].Since.Equal(at) {
+			row := rows[i]
+			if row.Status == "disabled" {
+				delete(states, row.Target)
+			} else {
+				states[row.Target] = row.Status
+			}
+			i--
+		}
+		status := "disabled"
+		if len(states) > 0 {
+			status = "online"
+		}
+		for _, v := range states {
+			if v == "offline" {
+				status = v
+				break
+			}
+			if v == "unknown" || (v == "unstable" && status == "online") {
+				status = v
+			}
+		}
+		if len(merged) > 0 && merged[len(merged)-1].Status == status {
+			continue
+		}
+		if status == "offline" && incident == "" {
+			incident = at.String()
+		} else if status == "disabled" || status == "online" || status == "unstable" {
+			incident = ""
+		}
+		merged = append(merged, change{Status: status, Since: at, Incident: incident})
+	}
+	slices.Reverse(merged)
+	return merged
+}
+
 type report struct {
-	Start time.Time                   `json:"start"`
-	End   time.Time                   `json:"end"`
-	Nodes map[string]map[string]stats `json:"nodes"`
-	Fleet map[string]*stats           `json:"fleet"`
+	Targets map[string]map[string]stats `json:"targets"`
+	Start   time.Time                   `json:"start"`
+	End     time.Time                   `json:"end"`
+	Nodes   map[string]map[string]stats `json:"nodes"`
+	Fleet   map[string]*stats           `json:"fleet"`
 }
 
 func (m *monitor) report(ctx context.Context, ids []string, window time.Duration, now time.Time) (report, error) {
 	from := now.Add(-window)
-	result := report{from, now, map[string]map[string]stats{}, map[string]*stats{"heartbeat": {}, "tcp": {}}}
+	result := report{Targets: map[string]map[string]stats{}, Start: from, End: now, Nodes: map[string]map[string]stats{}, Fleet: map[string]*stats{"heartbeat": {}, "tcp": {}}}
 	rows, err := m.db.Query(ctx, `WITH selected AS (
- (SELECT DISTINCT ON (node_id,source) * FROM observations
- WHERE node_id=ANY($1::uuid[]) AND detected_at<$2 ORDER BY node_id,source,detected_at DESC,id DESC)
+ (SELECT DISTINCT ON (node_id,source,target) * FROM observations
+ WHERE node_id=ANY($1::uuid[]) AND detected_at<$2 ORDER BY node_id,source,target,detected_at DESC,id DESC)
  UNION ALL SELECT * FROM observations WHERE node_id=ANY($1::uuid[]) AND detected_at BETWEEN $2 AND $3
  )
- SELECT node_id::text,source,status,since,coalesce(incident_id::text,'')
+ SELECT node_id::text,source,target,status,since,coalesce(incident_id::text,'')
  FROM selected ORDER BY detected_at DESC,id DESC`, ids, from, now)
 	if err != nil {
 		return result, err
@@ -137,21 +183,37 @@ func (m *monitor) report(ctx context.Context, ids []string, window time.Duration
 		return result, err
 	}
 	by := make(map[key][]change)
-	if last := m.gap(now); last != nil {
-		for _, id := range ids {
-			for source := range result.Fleet {
-				by[key{id, source}] = []change{{Status: "unknown", Since: *last}}
+	ports := map[string]map[string][]change{}
+	for _, c := range changes {
+		k := key{c.Node, c.Source, ""}
+		by[k] = append(by[k], c)
+		if c.Source == "tcp" {
+			if ports[c.Node] == nil {
+				ports[c.Node] = map[string][]change{}
 			}
+			ports[c.Node][c.Target] = append(ports[c.Node][c.Target], c)
 		}
 	}
-	for _, c := range changes {
-		k := key{c.Node, c.Source}
-		by[k] = append(by[k], c)
+	withGap := func(rows []change) []change {
+		if last := m.gap(now); last != nil && len(rows) > 0 && rows[0].Status != "disabled" {
+			return append([]change{{Status: "unknown", Since: *last}}, rows...)
+		}
+		return rows
 	}
 	for _, id := range ids {
 		result.Nodes[id] = map[string]stats{}
+		result.Targets[id] = map[string]stats{}
+		for addr, series := range ports[id] {
+			if series[0].Status != "disabled" || series[0].Since.After(from) {
+				result.Targets[id][addr] = summarize(withGap(series), from, now)
+			}
+		}
 		for src, total := range result.Fleet {
-			s := summarize(by[key{id, src}], from, now)
+			series := by[key{id, src, ""}]
+			if src == "tcp" {
+				series = mergeTCP(series)
+			}
+			s := summarize(withGap(series), from, now)
 			result.Nodes[id][src] = s
 			total.Known += s.Known
 			total.Down += s.Down

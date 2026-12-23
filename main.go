@@ -101,6 +101,20 @@ func (m *monitor) Connect(stream pb.Telemetry_ConnectServer) error {
 			return status.Error(codes.Unavailable, "storage unavailable")
 		}
 		ack := &pb.Receipt{Sequence: sample.Sequence, SessionId: sample.SessionId, Duplicate: duplicate}
+		if !duplicate && !sample.Historical && os.Getenv("TCP_PEER_FROM_NGINX") == "1" {
+			// Nginx overwrites this field. Never trust a node's inventory IP or X-Forwarded-For.
+			var address any
+			if values := metadata.ValueFromIncomingContext(stream.Context(), "x-nm-peer"); len(values) == 1 && publicPeer(values[0]) {
+				address = values[0]
+			}
+			sum := sha256.Sum256([]byte(cred.Key))
+			ctx, cancel := context.WithTimeout(stream.Context(), time.Second)
+			_, peerErr := m.db.Exec(ctx, "SELECT backend.observe_peer($1::uuid,$2,$3::text::inet)", cred.NodeId, sum[:], address)
+			cancel()
+			if peerErr != nil {
+				log.Print("cannot record agent peer")
+			}
+		}
 		if !duplicate && !sample.Historical && sample.UpdateArch != "" {
 			// A temporary control-plane failure must not discard a durable telemetry receipt.
 			ctx, cancel := context.WithTimeout(stream.Context(), 2*time.Second)
