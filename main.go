@@ -190,6 +190,9 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	// Resolve the internal service before the first registration or browser request.
+	client.Connect()
+	defer client.Close()
 	m := &monitor{db: db, auth: access.NewAccessClient(client), started: time.Now()}
 	go m.retention(ctx)
 	go m.observe(ctx)
