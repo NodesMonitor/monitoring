@@ -59,4 +59,10 @@ func TestAvailabilityScopeAndWeight(t *testing.T) {
 	if err != nil || len(r.Nodes) != 1 || r.Nodes[other] != nil || *r.Nodes[id]["heartbeat"].Percent != 100 {
 		t.Fatal(r, err)
 	}
+	last := now.Add(-time.Minute)
+	m.checked.Store(&last)
+	r, err = m.report(ctx, []string{id}, time.Hour, now)
+	if err != nil || r.Nodes[id]["heartbeat"].Known != 3540 || r.Nodes[id]["heartbeat"].Status != "unknown" || m.liveStatus(now.Add(-2*time.Minute), now) != "unknown" {
+		t.Fatal("gap reported as observed", r, err)
+	}
 }

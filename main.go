@@ -32,6 +32,7 @@ type monitor struct {
 	auth    access.AccessClient
 	started time.Time
 	resume  atomic.Pointer[time.Time]
+	checked atomic.Pointer[time.Time]
 }
 
 func (m *monitor) Register(ctx context.Context, req *common.Enrollment) (*common.Credential, error) {

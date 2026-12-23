@@ -172,6 +172,7 @@ func (m *monitor) inspect(ctx context.Context, p *probes, now time.Time, first b
 	})
 	if err == nil {
 		m.resume.Store(&start)
+		m.checked.Store(&now)
 	}
 	return err
 }
@@ -181,6 +182,21 @@ func (m *monitor) observingSince() time.Time {
 		return *t
 	}
 	return m.started
+}
+
+// While the sweep is stalled, avoid extending the last known state into the gap.
+func (m *monitor) gap(now time.Time) *time.Time {
+	if checked := m.checked.Load(); checked != nil && now.Sub(*checked) > 12*time.Second {
+		return checked
+	}
+	return nil
+}
+
+func (m *monitor) liveStatus(received, now time.Time) string {
+	if m.gap(now) != nil {
+		return "unknown"
+	}
+	return state(received, m.observingSince(), now)
 }
 
 func (m *monitor) observe(ctx context.Context) {

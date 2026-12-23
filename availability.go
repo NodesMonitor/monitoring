@@ -137,6 +137,13 @@ func (m *monitor) report(ctx context.Context, ids []string, window time.Duration
 		return result, err
 	}
 	by := make(map[key][]change)
+	if last := m.gap(now); last != nil {
+		for _, id := range ids {
+			for source := range result.Fleet {
+				by[key{id, source}] = []change{{Status: "unknown", Since: *last}}
+			}
+		}
+	}
 	for _, c := range changes {
 		k := key{c.Node, c.Source}
 		by[k] = append(by[k], c)

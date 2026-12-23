@@ -123,6 +123,6 @@ func (m *monitor) latest(ctx context.Context, id string) (snapshot, error) {
 	if err != nil {
 		return s, err
 	}
-	s.Status = state(*s.Received, m.observingSince(), time.Now())
+	s.Status = m.liveStatus(*s.Received, time.Now())
 	return s, nil
 }

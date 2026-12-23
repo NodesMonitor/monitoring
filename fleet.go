@@ -49,7 +49,7 @@ func (m *monitor) snapshots(ctx context.Context, ids []string) (map[string]snaps
 		if err := rows.Scan(&id, &s.Received, &s.Sample); err != nil {
 			return nil, err
 		}
-		s.Status = state(*s.Received, m.observingSince(), now)
+		s.Status = m.liveStatus(*s.Received, now)
 		result[id] = s
 	}
 	return result, rows.Err()
