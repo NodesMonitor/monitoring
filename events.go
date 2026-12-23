@@ -12,6 +12,8 @@ import (
 type event struct {
 	ID, Incident, Node, Source, Target, Action string
 	Effective, Detected                        time.Time
+	Reading                                    *float64
+	Threshold, HoldMinutes                     *int
 }
 
 // A Redis write alone is not delivery. Keep each event in PostgreSQL until
@@ -21,7 +23,7 @@ func (m *monitor) publish(ctx context.Context, r *redis.Client) error {
 	if err != nil {
 		return err
 	}
-	rows, err := m.db.Query(ctx, `SELECT event_id::text,incident_id::text,node_id::text,source,target,action,effective,detected
+	rows, err := m.db.Query(ctx, `SELECT event_id::text,incident_id::text,node_id::text,source,target,action,effective,detected,reading,threshold,hold_minutes
  FROM event_outbox e WHERE retry_at<=now() AND NOT EXISTS (
  SELECT 1 FROM event_outbox earlier WHERE earlier.node_id=e.node_id AND earlier.source=e.source AND earlier.seq<e.seq)
  ORDER BY seq LIMIT 128`)
@@ -36,10 +38,14 @@ func (m *monitor) publish(ctx context.Context, r *redis.Client) error {
 	pipe := r.Pipeline()
 	for _, e := range events {
 		ids = append(ids, e.ID)
-		pipe.XAdd(ctx, &redis.XAddArgs{Stream: "nm:availability", MaxLen: 10000, Approx: true, Values: map[string]any{
+		fields := map[string]any{
 			"event_id": e.ID, "incident_id": e.Incident, "node_id": e.Node, "target": e.Target, "source": e.Source,
 			"action": e.Action, "effective": e.Effective.UTC().Format(time.RFC3339Nano), "detected": e.Detected.UTC().Format(time.RFC3339Nano),
-		}})
+		}
+		if e.Reading != nil && e.Threshold != nil && e.HoldMinutes != nil {
+			fields["reading"], fields["threshold"], fields["hold_minutes"] = *e.Reading, *e.Threshold, *e.HoldMinutes
+		}
+		pipe.XAdd(ctx, &redis.XAddArgs{Stream: "nm:availability", MaxLen: 10000, Approx: true, Values: fields})
 	}
 	if _, err = pipe.Exec(ctx); err != nil {
 		return err

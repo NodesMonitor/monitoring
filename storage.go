@@ -28,6 +28,9 @@ var bufferSchema string
 //go:embed migrations/005_availability.sql
 var availabilitySchema string
 
+//go:embed migrations/006_thresholds.sql
+var thresholdSchema string
+
 func migrate(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(4102)"); err != nil {
@@ -36,7 +39,7 @@ func migrate(ctx context.Context, db *pgxpool.Pool) error {
 		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS migrations(version int PRIMARY KEY)"); err != nil {
 			return err
 		}
-		for i, sql := range []string{schema, resourcesSchema, historySchema, bufferSchema, availabilitySchema} {
+		for i, sql := range []string{schema, resourcesSchema, historySchema, bufferSchema, availabilitySchema, thresholdSchema} {
 			tag, err := tx.Exec(ctx, "INSERT INTO migrations VALUES($1) ON CONFLICT DO NOTHING", i+1)
 			if err != nil {
 				return err
@@ -82,12 +85,15 @@ func save(ctx context.Context, db *pgxpool.Pool, s *pb.Sample, now time.Time) (b
 		if err != nil || s.Historical {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO latest VALUES($1,$2,$3)
+		tag, err = tx.Exec(ctx, `INSERT INTO latest VALUES($1,$2,$3)
     ON CONFLICT(node_id) DO UPDATE SET received_at=excluded.received_at,
     sample=CASE WHEN latest.sample->>'session_id'=excluded.sample->>'session_id' THEN
       jsonb_strip_nulls(jsonb_build_object('system', latest.sample->'system', 'disks', latest.sample->'disks'))
       || excluded.sample ELSE excluded.sample END
     WHERE latest.received_at < excluded.received_at`, s.NodeId, now, s)
+		if err == nil && tag.RowsAffected() == 1 {
+			return evaluate(ctx, tx, s, now)
+		}
 		return err
 	})
 	return duplicate, err
