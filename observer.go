@@ -32,10 +32,10 @@ func (s states) record(ctx context.Context, tx pgx.Tx, k key, target, status str
 	if (!exists && status == "disabled") || (prev.Status == status && prev.Target == target) {
 		return nil
 	}
-	if exists {
-		if _, err := tx.Exec(ctx, `UPDATE observations SET current_state=false WHERE node_id=$1 AND source=$2 AND current_state`, k.Node, k.Source); err != nil {
-			return err
-		}
+	// A disabled source is not loaded by the regular sweep. Retire that marker
+	// too when a target is re-enabled or an agent enrolls again.
+	if _, err := tx.Exec(ctx, `UPDATE observations SET current_state=false WHERE node_id=$1 AND source=$2 AND current_state`, k.Node, k.Source); err != nil {
+		return err
 	}
 	incident := prev.Incident
 	action := ""
