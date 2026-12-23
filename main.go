@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	pb "github.com/NodesMonitor/monitoring/gen/agent/v1"
@@ -30,6 +31,7 @@ type monitor struct {
 	db      *pgxpool.Pool
 	auth    access.AccessClient
 	started time.Time
+	resume  atomic.Pointer[time.Time]
 }
 
 func (m *monitor) Register(ctx context.Context, req *common.Enrollment) (*common.Credential, error) {
@@ -189,6 +191,7 @@ func main() {
 	}
 	m := &monitor{db: db, auth: access.NewAccessClient(client), started: time.Now()}
 	go m.retention(ctx)
+	go m.observe(ctx)
 	listener, err := net.Listen("tcp", ":9090")
 	if err != nil {
 		log.Fatal(err)

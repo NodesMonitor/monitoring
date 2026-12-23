@@ -25,6 +25,9 @@ var historySchema string
 //go:embed migrations/004_buffer_history.sql
 var bufferSchema string
 
+//go:embed migrations/005_availability.sql
+var availabilitySchema string
+
 func migrate(ctx context.Context, db *pgxpool.Pool) error {
 	return pgx.BeginFunc(ctx, db, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock(4102)"); err != nil {
@@ -33,7 +36,7 @@ func migrate(ctx context.Context, db *pgxpool.Pool) error {
 		if _, err := tx.Exec(ctx, "CREATE TABLE IF NOT EXISTS migrations(version int PRIMARY KEY)"); err != nil {
 			return err
 		}
-		for i, sql := range []string{schema, resourcesSchema, historySchema, bufferSchema} {
+		for i, sql := range []string{schema, resourcesSchema, historySchema, bufferSchema, availabilitySchema} {
 			tag, err := tx.Exec(ctx, "INSERT INTO migrations VALUES($1) ON CONFLICT DO NOTHING", i+1)
 			if err != nil {
 				return err
@@ -120,6 +123,6 @@ func (m *monitor) latest(ctx context.Context, id string) (snapshot, error) {
 	if err != nil {
 		return s, err
 	}
-	s.Status = state(*s.Received, m.started, time.Now())
+	s.Status = state(*s.Received, m.observingSince(), time.Now())
 	return s, nil
 }
