@@ -3,13 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/NodesMonitor/monitoring/internal/storage"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	pb "github.com/NodesMonitor/monitoring/gen/agent/v1"
+	"github.com/NodesMonitor/monitoring/internal/queries"
+	"github.com/NodesMonitor/monitoring/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -89,7 +90,7 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 	if _, err = storage.Save(ctx, db, s, start); err != nil {
 		t.Fatal(err)
 	}
-	points, err := m.trend(ctx, []string{id}, 1)
+	points, err := queries.Trend(ctx, m.db, []string{id}, 1)
 	if err != nil || len(points) != 60 || points[58].CPU == nil || *points[58].CPU != cpu || points[58].RAM != nil || points[0].CPU != nil {
 		t.Fatalf("trend: %v %v", points, err)
 	}

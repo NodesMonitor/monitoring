@@ -2,12 +2,13 @@ package main
 
 import (
 	"context"
-	"github.com/NodesMonitor/monitoring/internal/storage"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	pb "github.com/NodesMonitor/monitoring/gen/agent/v1"
+	"github.com/NodesMonitor/monitoring/internal/queries"
+	"github.com/NodesMonitor/monitoring/internal/storage"
 )
 
 func TestHistoryGapsAndAccess(t *testing.T) {
@@ -21,27 +22,27 @@ func TestHistoryGapsAndAccess(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	h, err := m.history(ctx, id, windows["1h"], metricGroups["memory"], now)
+	h, err := queries.ReadHistory(ctx, m.db, id, windows["1h"].minutes, windows["1h"].slots, metricGroups["memory"], now)
 	if err != nil || len(h.Series) != 1 || len(h.Series[0].Points) != 60 || !h.Start.Equal(now.Truncate(time.Minute).Add(-59*time.Minute)) {
 		t.Fatal(h, err)
 	}
 	p := h.Series[0].Points
-	sparks, err := m.sparks(ctx, []string{id}, now)
+	sparks, err := queries.Sparks(ctx, m.db, []string{id}, now)
 	if err != nil || sparks[id] == nil || sparks[id].CPU[29] == nil || *sparks[id].CPU[29] != 20 || sparks[id].RAM[29] != nil || sparks[id].CPU[27] != nil {
 		t.Fatal(sparks, err)
 	}
-	hidden, err := m.sparks(ctx, []string{"00000000-0000-0000-0000-000000000001"}, now)
+	hidden, err := queries.Sparks(ctx, m.db, []string{"00000000-0000-0000-0000-000000000001"}, now)
 	if err != nil || len(hidden) != 0 {
 		t.Fatal(hidden, err)
 	}
-	if p[57] == nil || *p[57] != (intervalStats{5, 0, 10, 2}) || p[58] != nil || p[59] == nil || p[59].Average != 20 {
+	if p[57] == nil || *p[57] != (queries.IntervalStats{Average: 5, Low: 0, High: 10, Count: 2}) || p[58] != nil || p[59] == nil || p[59].Average != 20 {
 		t.Fatal(p)
 	}
 	for k, w := range windows {
 		if w.slots > 365 || w.slots < 60 {
 			t.Fatal(k)
 		}
-		other, err := m.history(ctx, "00000000-0000-0000-0000-000000000001", w, metricGroups["disk"], now)
+		other, err := queries.ReadHistory(ctx, m.db, "00000000-0000-0000-0000-000000000001", w.minutes, w.slots, metricGroups["disk"], now)
 		if err != nil || len(other.Series) != 0 {
 			t.Fatal(other, err)
 		}

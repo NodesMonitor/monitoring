@@ -3,30 +3,18 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/NodesMonitor/monitoring/internal/availability"
 	"net/http"
 	"time"
 
-	"github.com/jackc/pgx/v5"
+	"github.com/NodesMonitor/monitoring/internal/availability"
+	"github.com/NodesMonitor/monitoring/internal/queries"
 )
 
 func (m *monitor) report(ctx context.Context, ids []string, window time.Duration, now time.Time) (availability.Report, error) {
-	from := now.Add(-window)
-	rows, err := m.db.Query(ctx, `WITH selected AS (
- (SELECT DISTINCT ON (node_id,source,target) * FROM observations
- WHERE node_id=ANY($1::uuid[]) AND detected_at<$2 ORDER BY node_id,source,target,detected_at DESC,id DESC)
- UNION ALL SELECT * FROM observations WHERE node_id=ANY($1::uuid[]) AND detected_at BETWEEN $2 AND $3
- )
- SELECT node_id::text,source,target,status,since,coalesce(incident_id::text,'')
- FROM selected ORDER BY detected_at DESC,id DESC`, ids, from, now)
+	changes, err := queries.Changes(ctx, m.db, ids, window, now)
 	if err != nil {
 		return availability.Report{}, err
 	}
-	changes, err := pgx.CollectRows(rows, pgx.RowToStructByPos[availability.Change])
-	if err != nil {
-		return availability.Report{}, err
-	}
-
 	return availability.Build(ids, changes, window, now, m.gap(now)), nil
 }
 

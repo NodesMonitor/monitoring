@@ -7,6 +7,7 @@ import (
 	"time"
 
 	access "github.com/NodesMonitor/monitoring/gen/backend/v1"
+	"github.com/NodesMonitor/monitoring/internal/queries"
 	"github.com/NodesMonitor/monitoring/internal/stream"
 )
 
@@ -24,77 +25,25 @@ func (m *monitor) fleetIDs(ctx context.Context, r *http.Request) ([]string, erro
 	return fleet.NodeIds, nil
 }
 
-func (m *monitor) snapshots(ctx context.Context, ids []string) (map[string]snapshot, error) {
-	result := make(map[string]snapshot, len(ids))
-	for _, id := range ids {
-		result[id] = snapshot{Status: "waiting"}
-	}
-	if len(ids) == 0 {
-		return result, nil
-	}
-	// Full host resources are fetched from /metrics/{id} for the visible node.
-	rows, err := m.db.Query(ctx, `SELECT node_id::text,received_at,
-		(sample - ARRAY['system','interfaces','disks','agent_usage','swap_total_bytes','swap_used_bytes','load_average'])
-		|| jsonb_build_object('has_resources',sample ? 'agent_usage')
-		FROM latest WHERE node_id=ANY($1::uuid[])`, ids)
+func (m *monitor) snapshots(ctx context.Context, ids []string) (map[string]queries.Snapshot, error) {
+	snapshots, err := queries.Fleet(ctx, m.db, ids)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	now := time.Now()
-	for rows.Next() {
-		var id string
-		var s snapshot
-		if err := rows.Scan(&id, &s.Received, &s.Sample); err != nil {
-			return nil, err
+	for id, s := range snapshots {
+		if s.Received != nil {
+			s.Status = m.liveStatus(*s.Received, now)
+			snapshots[id] = s
 		}
-		s.Status = m.liveStatus(*s.Received, now)
-		result[id] = s
 	}
-	return result, rows.Err()
+	return snapshots, nil
 }
 
 func (m *monitor) watchFleet(w http.ResponseWriter, r *http.Request) {
 	stream.Serve(w, r, func(ctx context.Context) ([]string, error) {
 		return m.fleetIDs(ctx, r)
 	}, m.snapshots)
-}
-
-type trendPoint struct {
-	Time time.Time `json:"time"`
-	CPU  *float64  `json:"cpu"`
-	RAM  *float64  `json:"ram"`
-}
-
-// Average within each node first so frequent senders do not dominate the chart.
-func (m *monitor) trend(ctx context.Context, ids []string, step int) ([]trendPoint, error) {
-	rows, err := m.db.Query(ctx, `
- WITH bounds AS (
-  SELECT make_interval(mins => $2::int) step,
-    date_bin(make_interval(mins => $2::int),now(),'2000-01-01'::timestamptz) last
- ), per_node AS (
-  SELECT node_id, date_bin(step,measured_at,last) bucket, avg(cpu_percent) cpu,
-         avg(100.0*ram_used_bytes/nullif(ram_total_bytes,0)) ram
-  FROM samples CROSS JOIN bounds
-  WHERE node_id=ANY($1::uuid[]) AND measured_at>=last-59*step AND measured_at<=now()
-  GROUP BY node_id,bucket
- )
- SELECT t,avg(cpu)::float8,avg(ram)::float8
- FROM bounds CROSS JOIN LATERAL generate_series(last-59*step,last,step) t
- LEFT JOIN per_node ON bucket=t GROUP BY t ORDER BY t`, ids, step)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	points := make([]trendPoint, 0, 60)
-	for rows.Next() {
-		var p trendPoint
-		if err = rows.Scan(&p.Time, &p.CPU, &p.RAM); err != nil {
-			return nil, err
-		}
-		points = append(points, p)
-	}
-	return points, rows.Err()
 }
 
 func (m *monitor) fleetTrend(w http.ResponseWriter, r *http.Request) {
@@ -111,7 +60,7 @@ func (m *monitor) fleetTrend(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	points, err := m.trend(ctx, ids, step)
+	points, err := queries.Trend(ctx, m.db, ids, step)
 	if err != nil {
 		http.Error(w, "unavailable", 503)
 		return

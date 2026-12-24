@@ -4,11 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jackc/pgx/v5"
 	"net/http"
 	"time"
 
 	access "github.com/NodesMonitor/monitoring/gen/backend/v1"
+	"github.com/NodesMonitor/monitoring/internal/queries"
 	"github.com/NodesMonitor/monitoring/internal/stream"
 )
 
@@ -47,21 +47,10 @@ func (m *monitor) watch(w http.ResponseWriter, r *http.Request) {
 	}, m.latest)
 }
 
-type snapshot struct {
-	Status   string          `json:"status"`
-	Received *time.Time      `json:"received_at"`
-	Sample   json.RawMessage `json:"sample"`
-}
-
-func (m *monitor) latest(ctx context.Context, id string) (snapshot, error) {
-	var s snapshot
-	err := m.db.QueryRow(ctx, "SELECT received_at,sample FROM latest WHERE node_id=$1", id).Scan(&s.Received, &s.Sample)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return snapshot{Status: "waiting"}, nil
+func (m *monitor) latest(ctx context.Context, id string) (queries.Snapshot, error) {
+	s, err := queries.Latest(ctx, m.db, id)
+	if err == nil && s.Received != nil {
+		s.Status = m.liveStatus(*s.Received, time.Now())
 	}
-	if err != nil {
-		return s, err
-	}
-	s.Status = m.liveStatus(*s.Received, time.Now())
-	return s, nil
+	return s, err
 }

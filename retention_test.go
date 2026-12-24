@@ -2,11 +2,12 @@ package main
 
 import (
 	"context"
-	"github.com/NodesMonitor/monitoring/internal/storage"
 	"testing"
 	"time"
 
 	pb "github.com/NodesMonitor/monitoring/gen/agent/v1"
+	"github.com/NodesMonitor/monitoring/internal/queries"
+	"github.com/NodesMonitor/monitoring/internal/storage"
 )
 
 func TestHistoryTiers(t *testing.T) {
@@ -77,12 +78,12 @@ func TestHistoryTiers(t *testing.T) {
 	check(3, 5, 3, 20, 20)
 	check(8, 15, 3, 20, 20)
 	check(31, 60, 3, 20, 20)
-	queue, err := m.history(ctx, id, windows["90d"], metricGroups["agent"], start.Add(31*day))
-	if err != nil || len(queue.Series) != 2 || queue.Series[0].Metric != "buffer_bytes" || queue.Series[0].Points[235] == nil || *queue.Series[0].Points[235] != (intervalStats{4096, 0, 8192, 3}) || queue.Series[1].Points[235].Average != 1 {
+	queue, err := queries.ReadHistory(ctx, m.db, id, windows["90d"].minutes, windows["90d"].slots, metricGroups["agent"], start.Add(31*day))
+	if err != nil || len(queue.Series) != 2 || queue.Series[0].Metric != "buffer_bytes" || queue.Series[0].Points[235] == nil || *queue.Series[0].Points[235] != (queries.IntervalStats{Average: 4096, Low: 0, High: 8192, Count: 3}) || queue.Series[1].Points[235].Average != 1 {
 		t.Fatalf("archived queue stats: %v %v", queue, err)
 	}
-	h, err := m.history(ctx, id, windows["90d"], metricGroups["network"], start.Add(31*day))
-	if err != nil || len(h.Series) != 2 || h.Series[0].Resource != "ens3" || h.Series[0].Points[235] == nil || *h.Series[0].Points[235] != (intervalStats{20, 10, 30, 3}) {
+	h, err := queries.ReadHistory(ctx, m.db, id, windows["90d"].minutes, windows["90d"].slots, metricGroups["network"], start.Add(31*day))
+	if err != nil || len(h.Series) != 2 || h.Series[0].Resource != "ens3" || h.Series[0].Points[235] == nil || *h.Series[0].Points[235] != (queries.IntervalStats{Average: 20, Low: 10, High: 30, Count: 3}) {
 		t.Fatalf("archived rates: %v %v", h, err)
 	}
 	check(365, 60, 3, 20, 20)
