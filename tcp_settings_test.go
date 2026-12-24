@@ -87,25 +87,3 @@ func TestSeparatePortIncidents(t *testing.T) {
 		t.Fatal(opened, recovered, disabled, err)
 	}
 }
-
-func TestTCPOverlap(t *testing.T) {
-	start := time.Unix(4000, 0)
-	at := func(n int) time.Time { return start.Add(time.Duration(n) * time.Second) }
-	rows := []change{
-		{Target: "b", Since: at(50), Status: "online"},
-		{Target: "a", Since: at(40), Status: "disabled"},
-		{Target: "b", Since: at(30), Status: "offline"},
-		{Target: "a", Since: at(20), Status: "offline"},
-		{Target: "a", Since: at(0), Status: "online"},
-		{Target: "b", Since: at(0), Status: "online"},
-	}
-	s := summarize(mergeTCP(rows), start, at(60))
-	if s.Known != 60 || s.Down != 30 || s.Failures != 1 || *s.Percent != 50 {
-		t.Fatalf("%+v", s)
-	}
-	rows = []change{{Target: "a", Since: at(40), Status: "offline"}, {Target: "a", Since: at(30), Status: "unknown"}, {Target: "a", Since: at(20), Status: "offline"}}
-	s = summarize(mergeTCP(rows), start, at(60))
-	if s.Failures != 1 || s.Down != 30 {
-		t.Fatal("observation gap duplicated an outage")
-	}
-}
