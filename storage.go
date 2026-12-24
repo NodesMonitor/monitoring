@@ -108,21 +108,6 @@ type snapshot struct {
 	Sample   json.RawMessage `json:"sample"`
 }
 
-func state(received, started, now time.Time) string {
-	switch {
-	case received.IsZero():
-		return "waiting"
-	case received.Before(started):
-		return "unknown"
-	case now.Sub(received) >= 90*time.Second:
-		return "offline"
-	case now.Sub(received) >= 45*time.Second:
-		return "unstable"
-	default:
-		return "online"
-	}
-}
-
 func (m *monitor) latest(ctx context.Context, id string) (snapshot, error) {
 	var s snapshot
 	err := m.db.QueryRow(ctx, "SELECT received_at,sample FROM latest WHERE node_id=$1", id).Scan(&s.Received, &s.Sample)

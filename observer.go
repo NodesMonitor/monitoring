@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"github.com/NodesMonitor/monitoring/internal/heartbeat"
 	"log"
 	"os"
 	"time"
@@ -77,15 +78,15 @@ func (s states) update(ctx context.Context, tx pgx.Tx, nodes []target, p *probes
 		h := key{n.ID, "heartbeat", ""}
 		if n.Enrolled != nil && n.Received != nil && !n.Received.Before(*n.Enrolled) {
 			seen[h] = true
-			status := state(*n.Received, start, now)
+			status := heartbeat.State(*n.Received, start, now)
 			since := now
 			switch status {
 			case "online":
 				since = *n.Received
 			case "unstable":
-				since = n.Received.Add(45 * time.Second)
+				since = n.Received.Add(heartbeat.Unstable)
 			case "offline":
-				since = n.Received.Add(30 * time.Second)
+				since = n.Received.Add(heartbeat.Expected)
 			}
 			if err := s.record(ctx, tx, h, "", status, since, now); err != nil {
 				return err
@@ -203,7 +204,7 @@ func (m *monitor) liveStatus(received, now time.Time) string {
 	if m.gap(now) != nil {
 		return "unknown"
 	}
-	return state(received, m.observingSince(), now)
+	return heartbeat.State(received, m.observingSince(), now)
 }
 
 func (m *monitor) observe(ctx context.Context) {
