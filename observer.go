@@ -3,15 +3,19 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"log"
 	"os"
 	"time"
 
+	pb "github.com/NodesMonitor/monitoring/gen/backend/v1"
 	"github.com/NodesMonitor/monitoring/internal/heartbeat"
 	"github.com/NodesMonitor/monitoring/internal/probes"
 	"github.com/jackc/pgx/v5"
 )
+
+var errNoSnapshot = errors.New("waiting for configuration")
 
 type target struct {
 	probes.Target
@@ -119,22 +123,63 @@ func (s states) update(ctx context.Context, tx pgx.Tx, nodes []target, p *probes
 	return nil
 }
 
-func (m *monitor) inspect(ctx context.Context, p *probes.Scheduler, now time.Time, first bool) error {
-	rows, err := m.db.Query(ctx, `SELECT n.id::text,n.tcp_target,n.tcp_extra,coalesce(n.peer,''),n.tcp_interval,n.tcp_timeout,n.tcp_failures,n.enrolled_at,l.received_at
- FROM backend.probe_targets() n LEFT JOIN latest l ON l.node_id=n.id`)
-	if err != nil {
-		return err
+func (m *monitor) targets(ctx context.Context, snapshot *pb.Snapshot) ([]target, error) {
+	ids := make([]string, len(snapshot.Nodes))
+	for i, n := range snapshot.Nodes {
+		ids[i] = n.NodeId
 	}
-	nodes, err := pgx.CollectRows(rows, pgx.RowToStructByPos[target])
+	rows, err := m.db.Query(ctx, "SELECT node_id::text,received_at FROM latest WHERE node_id=ANY($1::uuid[])", ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if os.Getenv("TCP_PEER_FROM_NGINX") != "1" {
-		for i := range nodes {
-			nodes[i].Peer = ""
+	defer rows.Close()
+	seen := make(map[string]*time.Time, len(ids))
+	for rows.Next() {
+		var id string
+		var at time.Time
+		if err := rows.Scan(&id, &at); err != nil {
+			return nil, err
+		}
+		seen[id] = &at
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	trustPeer := os.Getenv("TCP_PEER_FROM_NGINX") == "1"
+	nodes := make([]target, len(ids))
+	for i, n := range snapshot.Nodes {
+		t := probes.Target{ID: n.NodeId, Interval: int(n.IntervalSeconds), Timeout: int(n.TimeoutSeconds), Failures: int(n.Failures)}
+		if trustPeer {
+			t.Peer = n.Peer
+		}
+		if len(n.TcpEndpoints) > 0 {
+			t.TCP = n.TcpEndpoints[0]
+			t.Extra = n.TcpEndpoints[1:]
+		}
+		nodes[i] = target{Target: t, Received: seen[n.NodeId]}
+		if n.EnrolledUnixUs != nil {
+			at := time.UnixMicro(n.GetEnrolledUnixUs())
+			nodes[i].Enrolled = &at
 		}
 	}
-	poll(ctx, p, nodes, now)
+	return nodes, nil
+}
+
+func (m *monitor) inspect(ctx context.Context, p *probes.Scheduler, now time.Time, first bool) error {
+	snapshot, fresh := m.configuration.Current(now)
+	if snapshot == nil {
+		return errNoSnapshot
+	}
+	nodes, err := m.targets(ctx, snapshot)
+	if err != nil {
+		return err
+	}
+	if fresh {
+		poll(ctx, p, nodes, now)
+	} else {
+		// Drop stale port results, but keep the observation and its incident open.
+		p.Poll(ctx, nil, now)
+	}
 	start := m.observingSince()
 	err = pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		var last time.Time
@@ -218,10 +263,10 @@ func (m *monitor) observe(ctx context.Context) {
 		check, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err := m.inspect(check, p, time.Now().UTC(), first)
 		cancel()
-		if err != nil {
-			log.Printf("observation failed: %v", err)
-		} else {
+		if err == nil {
 			first = false
+		} else if !errors.Is(err, errNoSnapshot) {
+			log.Printf("observation failed: %v", err)
 		}
 		select {
 		case <-ctx.Done():

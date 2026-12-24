@@ -13,6 +13,7 @@ import (
 
 	pb "github.com/NodesMonitor/monitoring/gen/agent/v1"
 	access "github.com/NodesMonitor/monitoring/gen/backend/v1"
+	"github.com/NodesMonitor/monitoring/internal/control"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
@@ -20,11 +21,12 @@ import (
 
 type monitor struct {
 	pb.UnimplementedTelemetryServer
-	db      *pgxpool.Pool
-	auth    access.AccessClient
-	started time.Time
-	resume  atomic.Pointer[time.Time]
-	checked atomic.Pointer[time.Time]
+	configuration *control.Cache
+	db            *pgxpool.Pool
+	auth          access.AccessClient
+	started       time.Time
+	resume        atomic.Pointer[time.Time]
+	checked       atomic.Pointer[time.Time]
 }
 
 func main() {
@@ -53,10 +55,18 @@ func main() {
 	// Resolve the internal service before the first registration or browser request.
 	client.Connect()
 	defer client.Close()
-	m := &monitor{db: db, auth: access.NewAccessClient(client), started: time.Now()}
+	token, err := os.ReadFile("/run/secrets/control")
+	if err != nil {
+		log.Fatal(err)
+	}
+	cache, err := control.New(ctx, db, access.NewConfigurationClient(client), strings.TrimSpace(string(token)))
+	if err != nil {
+		log.Fatal(err)
+	}
+	m := &monitor{configuration: cache, db: db, auth: access.NewAccessClient(client), started: time.Now()}
 	go m.retention(ctx)
 	go m.observe(ctx)
-	go m.watchRules(ctx)
+	go cache.Run(ctx)
 	go m.relay(ctx)
 	listener, err := net.Listen("tcp", ":9090")
 	if err != nil {
@@ -75,7 +85,7 @@ func main() {
 	mux.HandleFunc("GET /metrics/{id}/history", m.nodeHistory)
 	mux.HandleFunc("GET /ws/{id}", m.watch)
 	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
-		if db.Ping(r.Context()) != nil {
+		if current, _ := cache.Current(time.Now()); current == nil || db.Ping(r.Context()) != nil {
 			http.Error(w, "unavailable", 503)
 			return
 		}
