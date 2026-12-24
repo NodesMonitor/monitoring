@@ -1,0 +1,14 @@
+name: Monitoring
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test, vet and build without sibling repositories
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src golang:1.27.4-alpine \
+            sh -ec 'go test -count=1 ./... && go vet ./... && CGO_ENABLED=0 go build -trimpath -o /tmp/monitor .'
