@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NodesMonitor/monitoring/internal/observer"
 	"github.com/NodesMonitor/monitoring/internal/probes"
 )
 
@@ -17,9 +18,10 @@ func TestSeparatePortIncidents(t *testing.T) {
 	}
 	defer tx.Rollback(ctx)
 	a, b := "1.1.1.1:443", "1.1.1.1:8443"
-	n := target{Target: probes.Target{ID: id, Peer: "1.1.1.1", TCP: a, Extra: []string{b}, Interval: 30, Timeout: 1, Failures: 2}}
+	n := observer.Target{Target: probes.Target{ID: id, Peer: "1.1.1.1", TCP: a, Extra: []string{b}, Interval: 30, Timeout: 1, Failures: 2}}
 	start := time.Now().UTC()
-	states := states{}
+	states := observer.States{}
+	batch := observer.Batch{States: states}
 	fail := true
 	p := probes.New("", func(_ context.Context, addr string, _ time.Duration) string {
 		if fail {
@@ -29,19 +31,20 @@ func TestSeparatePortIncidents(t *testing.T) {
 	})
 	tick := func(sec int) {
 		now := start.Add(time.Duration(sec) * time.Second)
-		poll(ctx, p, []target{n}, now)
-		if err := states.update(ctx, tx, []target{n}, p, start, now); err != nil {
+		observer.Poll(ctx, p, []observer.Target{n}, now)
+		batch.Update([]observer.Target{n}, p, start, now)
+		if err := batch.Save(ctx, tx); err != nil {
 			t.Fatal(err)
 		}
 	}
 	tick(0)
 	tick(5)
-	if states[key{id, "tcp", a}].Incident != "" {
+	if states[observer.Key{Node: id, Source: "tcp", Target: a}].Incident != "" {
 		t.Fatal("premature incident")
 	}
 	tick(30)
 	tick(60)
-	first, second := states[key{id, "tcp", a}].Incident, states[key{id, "tcp", b}].Incident
+	first, second := states[observer.Key{Node: id, Source: "tcp", Target: a}].Incident, states[observer.Key{Node: id, Source: "tcp", Target: b}].Incident
 	if first == "" || second == "" || first == second {
 		t.Fatal("per-port incident missing")
 	}

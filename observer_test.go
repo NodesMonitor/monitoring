@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NodesMonitor/monitoring/internal/observer"
 	"github.com/NodesMonitor/monitoring/internal/probes"
 	"github.com/jackc/pgx/v5"
 )
@@ -28,15 +29,17 @@ func TestObservations(t *testing.T) {
 		}
 		return "online"
 	})
-	nodes := []target{{Enrolled: &start, Received: &received, Target: probes.Target{ID: id, TCP: addr, Interval: 30, Timeout: 3, Failures: 1}}}
-	s := states{}
+	nodes := []observer.Target{{Enrolled: &start, Received: &received, Target: probes.Target{ID: id, TCP: addr, Interval: 30, Timeout: 3, Failures: 1}}}
+	s := observer.States{}
+	batch := observer.Batch{States: s}
 	tick := func(sec int, status, tcp string) {
 		now := start.Add(time.Duration(sec) * time.Second)
-		poll(ctx, p, append(nodes, nodes...), now)
-		if err := s.update(ctx, tx, nodes, p, start, now); err != nil {
+		observer.Poll(ctx, p, append(nodes, nodes...), now)
+		batch.Update(nodes, p, start, now)
+		if err := batch.Save(ctx, tx); err != nil {
 			t.Fatal(err)
 		}
-		if s[key{id, "heartbeat", ""}].Status != status || s[key{id, "tcp", addr}].Status != tcp {
+		if s[observer.Key{Node: id, Source: "heartbeat", Target: ""}].Status != status || s[observer.Key{Node: id, Source: "tcp", Target: addr}].Status != tcp {
 			t.Fatalf("%d: %v", sec, s)
 		}
 	}
@@ -52,15 +55,15 @@ func TestObservations(t *testing.T) {
 	tick(149, "unstable", "online")
 	tick(150, "offline", "online")
 	tick(155, "offline", "online")
-	h := key{id, "heartbeat", ""}
-	if err := s.record(ctx, tx, h, "", "unknown", start.Add(155*time.Second), start.Add(200*time.Second)); err != nil {
+	batch.Gap(start.Add(155*time.Second), start.Add(200*time.Second))
+	if err := batch.Save(ctx, tx); err != nil {
 		t.Fatal(err)
 	}
 	received = start.Add(205 * time.Second)
 	tick(205, "online", "online")
 	nodes[0].TCP = ""
 	tick(210, "online", "disabled")
-	delete(s, key{id, "tcp", addr})
+	delete(s, observer.Key{Node: id, Source: "tcp", Target: addr})
 	nodes[0].TCP = addr
 	tick(215, "online", "online")
 	rows, err := tx.Query(ctx, `SELECT source||'.'||action FROM event_outbox WHERE node_id=$1 ORDER BY seq`, id)
