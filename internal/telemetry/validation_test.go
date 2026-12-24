@@ -1,4 +1,4 @@
-package main
+package telemetry
 
 import (
 	pb "github.com/NodesMonitor/monitoring/gen/agent/v1"

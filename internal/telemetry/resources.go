@@ -1,4 +1,4 @@
-package main
+package telemetry
 
 import (
 	"math"
@@ -75,4 +75,13 @@ func validResources(s *pb.Sample) bool {
 		names[v.Mount] = true
 	}
 	return true
+}
+
+func valid(s *pb.Sample) bool {
+	return s != nil && s.NodeId != "" && len(s.SessionId) > 0 && len(s.SessionId) <= 64 &&
+		s.Sequence > 0 && s.Sequence <= math.MaxInt64 && s.MeasuredUnixMs > 0 && s.MeasuredUnixMs < 253402300800000 &&
+		len(s.AgentVersion) > 0 && len(s.AgentVersion) <= 64 && len(s.HelperVersion) <= 64 &&
+		s.GetCpuPercent() >= 0 && s.GetCpuPercent() <= 100 && s.GetRamTotalBytes() <= math.MaxInt64 &&
+		s.GetRamUsedBytes() <= math.MaxInt64 && (s.RamTotalBytes == nil || s.GetRamUsedBytes() <= s.GetRamTotalBytes()) &&
+		s.GetUptimeSeconds() <= math.MaxInt64 && validResources(s)
 }
