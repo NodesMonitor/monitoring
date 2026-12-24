@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"github.com/NodesMonitor/monitoring/internal/events"
+	"github.com/NodesMonitor/monitoring/internal/storage"
 	"io"
 	"log"
 	"net"
@@ -65,7 +66,7 @@ func main() {
 		log.Fatal(err)
 	}
 	m := &monitor{configuration: cache, db: db, auth: access.NewAccessClient(client), started: time.Now()}
-	go m.retention(ctx)
+	go storage.RunRetention(ctx, db)
 	go m.observe(ctx)
 	go cache.Run(ctx)
 	go events.Run(ctx, db)

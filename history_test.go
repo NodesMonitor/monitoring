@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/NodesMonitor/monitoring/internal/storage"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -16,7 +17,7 @@ func TestHistoryGapsAndAccess(t *testing.T) {
 	for i, offset := range []int{-120, -110, 0, 50} {
 		value := float64(10 * i)
 		s := &pb.Sample{NodeId: id, SessionId: "test", Sequence: uint64(i + 1), AgentVersion: "test", MeasuredUnixMs: now.Add(time.Duration(offset) * time.Second).UnixMilli(), CpuPercent: &value}
-		if _, err := save(ctx, m.db, s, now); err != nil {
+		if _, err := storage.Save(ctx, m.db, s, now); err != nil {
 			t.Fatal(err)
 		}
 	}

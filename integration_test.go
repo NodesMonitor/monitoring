@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"github.com/NodesMonitor/monitoring/internal/storage"
 	"os"
 	"strings"
 	"testing"
@@ -58,7 +59,7 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 			s.Historical = true
 			s.MeasuredUnixMs -= 30000
 		}
-		dup, err := save(ctx, db, s, start.Add(time.Duration(i)*time.Minute))
+		dup, err := storage.Save(ctx, db, s, start.Add(time.Duration(i)*time.Minute))
 		if err != nil || dup != want {
 			t.Fatalf("step %d: duplicate=%t err=%v", i, dup, err)
 		}
@@ -85,7 +86,7 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 	s.CpuPercent = &cpu
 	s.Sequence = 3
 	s.MeasuredUnixMs = start.Add(-time.Minute).UnixMilli()
-	if _, err = save(ctx, db, s, start); err != nil {
+	if _, err = storage.Save(ctx, db, s, start); err != nil {
 		t.Fatal(err)
 	}
 	points, err := m.trend(ctx, []string{id}, 1)
@@ -103,7 +104,7 @@ func TestReplayDoesNotMoveHeartbeat(t *testing.T) {
 		if i == 2 {
 			s.SessionId = "another"
 		}
-		if _, err = save(ctx, db, s, start.Add(time.Duration(i+1)*time.Second)); err != nil {
+		if _, err = storage.Save(ctx, db, s, start.Add(time.Duration(i+1)*time.Second)); err != nil {
 			t.Fatal(err)
 		}
 		var hasDisks, hasOS, hasZero bool

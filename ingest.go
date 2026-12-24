@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"github.com/NodesMonitor/monitoring/internal/storage"
 	"log"
 	"os"
 	"time"
@@ -51,7 +52,7 @@ func (m *monitor) Connect(stream pb.Telemetry_ConnectServer) error {
 	receiver := telemetry.Receiver{
 		Authorize: m.checkAgent,
 		Persist: func(ctx context.Context, s *pb.Sample, received time.Time) (bool, error) {
-			return save(ctx, m.db, s, received)
+			return storage.Save(ctx, m.db, s, received)
 		},
 		OnFresh: m.onFresh,
 	}

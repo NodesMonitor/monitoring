@@ -1,8 +1,9 @@
-package main
+package storage
 
 import (
 	"context"
 	"errors"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"log"
 	"time"
 
@@ -86,34 +87,24 @@ func compact(ctx context.Context, tx pgx.Tx, t tier, now time.Time) (bool, error
 	return count == 3000, nil
 }
 
-func (m *monitor) maintain(ctx context.Context, now time.Time) (bool, error) {
+func Maintain(ctx context.Context, db *pgxpool.Pool, now time.Time) (bool, error) {
 	more := false
-	err := pgx.BeginTxFunc(ctx, m.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
+	err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		var locked bool
 		if err := tx.QueryRow(ctx, "SELECT pg_try_advisory_xact_lock(4103)").Scan(&locked); err != nil || !locked {
 			return err
 		}
-		for _, t := range tiers {
-			pending, err := compact(ctx, tx, t, now)
-			if err != nil {
-				return err
-			}
-			more = more || pending
-		}
-		cutoff := now.UTC().Add(-365 * day).Truncate(time.Hour)
-		if _, err := tx.Exec(ctx, "DELETE FROM metric_rollups WHERE minutes=60 AND measured_at<$1", cutoff); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, "DELETE FROM receipts WHERE accepted_at<$1", cutoff)
+		var err error
+		more, err = Compact(ctx, tx, now)
 		return err
 	})
 	return more, err
 }
 
-func (m *monitor) retention(ctx context.Context) {
+func RunRetention(ctx context.Context, db *pgxpool.Pool) {
 	for {
 		batch, cancel := context.WithTimeout(ctx, 45*time.Second)
-		pending, err := m.maintain(batch, time.Now())
+		pending, err := Maintain(batch, db, time.Now())
 		cancel()
 		delay := 5 * time.Minute
 		if err != nil {
@@ -127,4 +118,22 @@ func (m *monitor) retention(ctx context.Context) {
 		case <-time.After(delay):
 		}
 	}
+}
+
+// Compact advances each rollup tier in the caller's locked transaction.
+func Compact(ctx context.Context, tx pgx.Tx, now time.Time) (bool, error) {
+	more := false
+	for _, t := range tiers {
+		pending, err := compact(ctx, tx, t, now)
+		if err != nil {
+			return false, err
+		}
+		more = more || pending
+	}
+	cutoff := now.UTC().Add(-365 * day).Truncate(time.Hour)
+	if _, err := tx.Exec(ctx, "DELETE FROM metric_rollups WHERE minutes=60 AND measured_at<$1", cutoff); err != nil {
+		return false, err
+	}
+	_, err := tx.Exec(ctx, "DELETE FROM receipts WHERE accepted_at<$1", cutoff)
+	return more, err
 }

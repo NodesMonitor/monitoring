@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/NodesMonitor/monitoring/internal/storage"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 )
 
 func TestHistoryTiers(t *testing.T) {
+	const day = 24 * time.Hour
 	m, id := testDatabase(t)
 	ctx := context.Background()
 	start := time.Date(2010, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -20,7 +22,7 @@ func TestHistoryTiers(t *testing.T) {
 			LoadAverage: []float64{1, 2, 3}, Interfaces: []*pb.Interface{{Name: "ens3", Index: 2, Traffic: c}},
 			Disks: &pb.DiskSample{MeasuredUnixMs: at.UnixMilli(), Devices: []*pb.Device{{Name: "vda", Io: c}},
 				Filesystems: []*pb.Filesystem{{Mount: "/", Type: "ext4", UsedBytes: new(uint64(2)), TotalBytes: new(uint64(8)), AvailableBytes: new(uint64(5))}}}}
-		if dup, err := save(ctx, m.db, s, start); err != nil || dup {
+		if dup, err := storage.Save(ctx, m.db, s, start); err != nil || dup {
 			t.Fatal(err, dup)
 		}
 	}
@@ -28,7 +30,7 @@ func TestHistoryTiers(t *testing.T) {
 	put(2, start.Add(30*time.Second), 40, 600, 30000)
 	check := func(days, tier, n int, wantCPU, wantRate float64) {
 		t.Helper()
-		if _, err := m.maintain(ctx, start.Add(time.Duration(days)*day)); err != nil {
+		if _, err := storage.Maintain(ctx, m.db, start.Add(time.Duration(days)*day)); err != nil {
 			t.Fatal(err)
 		}
 		var observed int
@@ -60,7 +62,7 @@ func TestHistoryTiers(t *testing.T) {
 	 CREATE TRIGGER skip_cpu BEFORE INSERT ON metric_rollups FOR EACH ROW EXECUTE FUNCTION pg_temp.skip_cpu()`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = compact(ctx, tx, tiers[0], start.Add(2*day)); err == nil || err.Error() != "incomplete rollup" {
+	if _, err = storage.Compact(ctx, tx, start.Add(2*day)); err == nil || err.Error() != "incomplete rollup" {
 		t.Fatalf("expected partial write failure: %v", err)
 	}
 	var left int
@@ -84,7 +86,7 @@ func TestHistoryTiers(t *testing.T) {
 		t.Fatalf("archived rates: %v %v", h, err)
 	}
 	check(365, 60, 3, 20, 20)
-	if _, err := m.maintain(ctx, start.Add(366*day)); err != nil {
+	if _, err := storage.Maintain(ctx, m.db, start.Add(366*day)); err != nil {
 		t.Fatal(err)
 	}
 	var count int

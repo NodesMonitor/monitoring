@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/NodesMonitor/monitoring/internal/storage"
 	"testing"
 	"time"
 
@@ -32,7 +33,7 @@ func TestThresholdEvents(t *testing.T) {
 		for _, mount := range []string{"/", "/opt"} {
 			s.Disks.Filesystems = append(s.Disks.Filesystems, &pb.Filesystem{Mount: mount, TotalBytes: new(uint64(100)), UsedBytes: &usage, AvailableBytes: new(100 - usage)})
 		}
-		if _, err := save(ctx, m.db, s, now); err != nil {
+		if _, err := storage.Save(ctx, m.db, s, now); err != nil {
 			t.Fatal(err)
 		}
 	}
