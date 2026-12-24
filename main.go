@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"github.com/NodesMonitor/monitoring/internal/events"
 	"io"
 	"log"
 	"net"
@@ -67,7 +68,7 @@ func main() {
 	go m.retention(ctx)
 	go m.observe(ctx)
 	go cache.Run(ctx)
-	go m.relay(ctx)
+	go events.Run(ctx, db)
 	listener, err := net.Listen("tcp", ":9090")
 	if err != nil {
 		log.Fatal(err)

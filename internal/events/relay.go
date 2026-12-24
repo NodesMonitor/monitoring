@@ -1,7 +1,8 @@
-package main
+package events
 
 import (
 	"context"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"log"
 	"time"
 
@@ -18,12 +19,12 @@ type event struct {
 
 // A Redis write alone is not delivery. Keep each event in PostgreSQL until
 // Backend commits its receipt. Only the head of each source can be in flight.
-func (m *monitor) publish(ctx context.Context, r *redis.Client) error {
-	_, err := m.db.Exec(ctx, `DELETE FROM event_outbox WHERE backend.event_processed(event_id)`)
+func publish(ctx context.Context, db *pgxpool.Pool, r *redis.Client) error {
+	_, err := db.Exec(ctx, `DELETE FROM event_outbox WHERE backend.event_processed(event_id)`)
 	if err != nil {
 		return err
 	}
-	rows, err := m.db.Query(ctx, `SELECT event_id::text,incident_id::text,node_id::text,source,target,action,effective,detected,reading,threshold,hold_minutes
+	rows, err := db.Query(ctx, `SELECT event_id::text,incident_id::text,node_id::text,source,target,action,effective,detected,reading,threshold,hold_minutes
  FROM event_outbox e WHERE retry_at<=now() AND NOT EXISTS (
  SELECT 1 FROM event_outbox earlier WHERE earlier.node_id=e.node_id AND earlier.source=e.source AND earlier.seq<e.seq)
  ORDER BY seq LIMIT 128`)
@@ -50,10 +51,10 @@ func (m *monitor) publish(ctx context.Context, r *redis.Client) error {
 	if _, err = pipe.Exec(ctx); err != nil {
 		return err
 	}
-	_, err = m.db.Exec(ctx, `UPDATE event_outbox SET retry_at=now()+interval '15 seconds' WHERE event_id=ANY($1::uuid[])`, ids)
+	_, err = db.Exec(ctx, `UPDATE event_outbox SET retry_at=now()+interval '15 seconds' WHERE event_id=ANY($1::uuid[])`, ids)
 	return err
 }
-func (m *monitor) relay(ctx context.Context) {
+func Run(ctx context.Context, db *pgxpool.Pool) {
 	r := redis.NewClient(&redis.Options{Addr: "redis:6379", DialTimeout: 2 * time.Second, MaxRetries: -1, ContextTimeoutEnabled: true})
 	defer r.Close()
 	wait := time.Second
@@ -64,7 +65,7 @@ func (m *monitor) relay(ctx context.Context) {
 		case <-time.After(wait):
 		}
 		send, cancel := context.WithTimeout(ctx, 4*time.Second)
-		err := m.publish(send, r)
+		err := publish(send, db, r)
 		cancel()
 		if err != nil {
 			if wait == time.Second {
