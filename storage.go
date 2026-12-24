@@ -9,6 +9,7 @@ import (
 	"time"
 
 	pb "github.com/NodesMonitor/monitoring/gen/agent/v1"
+	"github.com/NodesMonitor/monitoring/internal/thresholds"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -86,7 +87,7 @@ func save(ctx context.Context, db *pgxpool.Pool, s *pb.Sample, now time.Time) (b
       || excluded.sample ELSE excluded.sample END
     WHERE latest.received_at < excluded.received_at`, s.NodeId, now, s)
 		if err == nil && tag.RowsAffected() == 1 {
-			return evaluate(ctx, tx, s, now)
+			return thresholds.Evaluate(ctx, tx, s, now)
 		}
 		return err
 	})
