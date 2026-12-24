@@ -2,39 +2,12 @@ package main
 
 import (
 	"context"
-	"net"
 	"testing"
 	"time"
 
+	"github.com/NodesMonitor/monitoring/internal/probes"
 	"github.com/jackc/pgx/v5"
 )
-
-func TestTCPConnection(t *testing.T) {
-	listener, err := net.Listen("tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := listener.Addr().String()
-	defer listener.Close()
-	if dialTCP(context.Background(), addr, time.Second) != "online" {
-		t.Fatal("expected open port")
-	}
-	listener.Close()
-	if dialTCP(context.Background(), addr, time.Second) != "offline" {
-		t.Fatal("expected closed port")
-	}
-}
-
-func TestAllowedProbes(t *testing.T) {
-	for _, bad := range []string{"127.0.0.1:80", "[::1]:80", "[::ffff:7f00:1]:80", "[64:ff9b::a00:1]:80", "10.0.0.2:443", "169.254.169.254:80", "172.16.0.2:90", "192.168.10.3:90", "redis:6379", "100.64.0.1:90", "[fc00::1]:90", "[fe80::1%eth0]:80", "198.18.0.1:33", "192.0.2.1:443", "1.1.1.1:0"} {
-		if permitted(bad, bad) {
-			t.Fatal(bad)
-		}
-	}
-	if permitted("1.1.1.1:80", "1.1.1.1:443") || !permitted("[2606:4700:4700::1111]:443", "[2606:4700:4700::1111]:443") {
-		t.Fatal("allowlist")
-	}
-}
 
 func TestObservations(t *testing.T) {
 	m, id := testDatabase(t)
@@ -48,18 +21,18 @@ func TestObservations(t *testing.T) {
 	received := start
 	addr := "1.1.1.1:443"
 	calls := 0
-	p := &probes{addr, map[key]probeResult{}, func(context.Context, string, time.Duration) string {
+	p := probes.New(addr, func(context.Context, string, time.Duration) string {
 		calls++
 		if calls == 2 {
 			return "offline"
 		}
 		return "online"
-	}}
-	nodes := []target{{ID: id, Enrolled: &start, TCP: addr, Received: &received, Interval: 30, Timeout: 3, Failures: 1}}
+	})
+	nodes := []target{{Enrolled: &start, Received: &received, Target: probes.Target{ID: id, TCP: addr, Interval: 30, Timeout: 3, Failures: 1}}}
 	s := states{}
 	tick := func(sec int, status, tcp string) {
 		now := start.Add(time.Duration(sec) * time.Second)
-		p.poll(ctx, append(nodes, nodes...), now)
+		poll(ctx, p, append(nodes, nodes...), now)
 		if err := s.update(ctx, tx, nodes, p, start, now); err != nil {
 			t.Fatal(err)
 		}

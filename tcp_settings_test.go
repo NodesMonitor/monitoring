@@ -4,47 +4,9 @@ import (
 	"context"
 	"testing"
 	"time"
-)
 
-func TestTCPPolicy(t *testing.T) {
-	a, b := "1.1.1.1:443", "1.1.1.1:8443"
-	n := target{ID: "test", Peer: "1.1.1.1", TCP: a, Extra: []string{b}, Interval: 60, Timeout: 2, Failures: 3}
-	if n.permitted("1.0.0.1:443", "") || n.permitted("127.0.0.1:443", "127.0.0.1:443") {
-		t.Fatal("unapproved address")
-	}
-	count := 0
-	p := probes{"", map[key]probeResult{}, func(_ context.Context, addr string, d time.Duration) string {
-		if d != 2*time.Second {
-			t.Errorf("timeout %v", d)
-		}
-		if addr == a {
-			return "online"
-		}
-		count++
-		if count == 1 || count == 5 {
-			return "online"
-		}
-		return "offline"
-	}}
-	start := time.Now()
-	for _, tc := range []struct {
-		sec  int
-		want string
-	}{{0, "online"}, {59, "online"}, {60, "unstable"}, {90, "unstable"}, {120, "unstable"}, {180, "offline"}, {240, "online"}} {
-		p.poll(context.Background(), []target{n, n}, start.Add(time.Duration(tc.sec)*time.Second))
-		if p.results[key{n.ID, "tcp", a}].status != "online" || p.results[key{n.ID, "tcp", b}].status != tc.want {
-			t.Fatal(tc, p.results)
-		}
-	}
-	if count != 5 {
-		t.Fatal(count)
-	}
-	n.Peer = "1.0.0.1"
-	p.poll(context.Background(), []target{n}, start.Add(300*time.Second))
-	if len(p.results) != 0 {
-		t.Fatal("stale authorization")
-	}
-}
+	"github.com/NodesMonitor/monitoring/internal/probes"
+)
 
 func TestSeparatePortIncidents(t *testing.T) {
 	m, id := testDatabase(t)
@@ -55,14 +17,20 @@ func TestSeparatePortIncidents(t *testing.T) {
 	}
 	defer tx.Rollback(ctx)
 	a, b := "1.1.1.1:443", "1.1.1.1:8443"
-	n := target{ID: id, Peer: "1.1.1.1", TCP: a, Extra: []string{b}, Interval: 30, Timeout: 1, Failures: 2}
+	n := target{Target: probes.Target{ID: id, Peer: "1.1.1.1", TCP: a, Extra: []string{b}, Interval: 30, Timeout: 1, Failures: 2}}
 	start := time.Now().UTC()
 	states := states{}
-	p := probes{"", map[key]probeResult{}, func(_ context.Context, addr string, _ time.Duration) string { return "offline" }}
+	fail := true
+	p := probes.New("", func(_ context.Context, addr string, _ time.Duration) string {
+		if fail {
+			return "offline"
+		}
+		return "online"
+	})
 	tick := func(sec int) {
 		now := start.Add(time.Duration(sec) * time.Second)
-		p.poll(ctx, []target{n}, now)
-		if err := states.update(ctx, tx, []target{n}, &p, start, now); err != nil {
+		poll(ctx, p, []target{n}, now)
+		if err := states.update(ctx, tx, []target{n}, p, start, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -79,7 +47,7 @@ func TestSeparatePortIncidents(t *testing.T) {
 	}
 	n.Extra = nil
 	tick(65)
-	p.check = func(context.Context, string, time.Duration) string { return "online" }
+	fail = false
 	tick(90)
 	var opened, recovered, disabled int
 	err = tx.QueryRow(ctx, `SELECT count(*) FILTER(WHERE action='open'),count(*) FILTER(WHERE action='recovered' AND target=$2),count(*) FILTER(WHERE action='disabled' AND target=$3) FROM event_outbox WHERE node_id=$1`, id, a, b).Scan(&opened, &recovered, &disabled)

@@ -1,4 +1,4 @@
-package main
+package probes
 
 import (
 	"context"
@@ -9,11 +9,36 @@ import (
 	"time"
 )
 
-// Never resolve user-supplied hostnames.
-func permitted(endpoint, list string) bool {
-	return (target{}).permitted(endpoint, list)
+type Target struct {
+	ID                          string
+	TCP                         string
+	Extra                       []string
+	Peer                        string
+	Interval, Timeout, Failures int
 }
-func publicPeer(host string) bool {
+
+type key struct{ node, endpoint string }
+
+func New(allow string, check func(context.Context, string, time.Duration) string) *Scheduler {
+	if check == nil {
+		check = dialTCP
+	}
+	return &Scheduler{allow: allow, results: make(map[key]probeResult), check: check}
+}
+
+func (p *Scheduler) Status(n Target, addr string, start, now time.Time) (string, bool) {
+	if !n.permitted(addr, p.allow) {
+		return "", false
+	}
+	r := p.results[key{n.ID, addr}]
+	if r.at.IsZero() || r.at.Before(start) || now.Sub(r.at) > r.stale() {
+		return "unknown", true
+	}
+	return r.status, true
+}
+
+// PublicPeer only accepts literal, globally routable addresses.
+func PublicPeer(host string) bool {
 	ip, err := netip.ParseAddr(host)
 	if err != nil {
 		return false
@@ -49,7 +74,7 @@ type probeResult struct {
 	status   string
 	failures int
 }
-type probes struct {
+type Scheduler struct {
 	allow   string
 	results map[key]probeResult
 	check   func(context.Context, string, time.Duration) string
@@ -68,20 +93,20 @@ func dialTCP(ctx context.Context, target string, timeout time.Duration) string {
 	return "online"
 }
 
-func (n target) permitted(endpoint, list string) bool {
+func (n Target) permitted(endpoint, list string) bool {
 	addr, err := netip.ParseAddrPort(endpoint)
-	if err != nil || addr.String() != endpoint || addr.Port() == 0 || !publicPeer(addr.Addr().String()) {
+	if err != nil || addr.String() != endpoint || addr.Port() == 0 || !PublicPeer(addr.Addr().String()) {
 		return false
 	}
 	return containsEndpoint(endpoint, list) || n.Peer == addr.Addr().String()
 }
-func (n target) endpoints() []string {
+func (n Target) Endpoints() []string {
 	if n.TCP == "" {
 		return nil
 	}
 	return append([]string{n.TCP}, n.Extra...)
 }
-func (n target) settings() policy {
+func (n Target) settings() policy {
 	return policy{n.Interval, n.Timeout, n.Failures}
 }
 func (p policy) stale() time.Duration { return time.Duration(p.Interval+15) * time.Second }
@@ -109,7 +134,7 @@ func (r probeResult) next(status string, now time.Time) probeResult {
 }
 
 // Each node has independent consecutive failures. Coalesce identical due dials.
-func (p *probes) poll(ctx context.Context, nodes []target, now time.Time) {
+func (p *Scheduler) Poll(ctx context.Context, nodes []Target, now time.Time) {
 	type dial struct {
 		endpoint string
 		timeout  int
@@ -118,8 +143,8 @@ func (p *probes) poll(ctx context.Context, nodes []target, now time.Time) {
 	oldest := map[dial]time.Time{}
 	active := map[key]bool{}
 	for _, n := range nodes {
-		for _, addr := range n.endpoints() {
-			k := key{n.ID, "tcp", addr}
+		for _, addr := range n.Endpoints() {
+			k := key{n.ID, addr}
 			if active[k] || !n.permitted(addr, p.allow) {
 				continue
 			}

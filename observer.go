@@ -4,23 +4,28 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
-	"github.com/NodesMonitor/monitoring/internal/heartbeat"
 	"log"
 	"os"
 	"time"
 
+	"github.com/NodesMonitor/monitoring/internal/heartbeat"
+	"github.com/NodesMonitor/monitoring/internal/probes"
 	"github.com/jackc/pgx/v5"
 )
 
 type target struct {
-	ID                          string
-	Enrolled                    *time.Time
-	TCP                         string
-	Extra                       []string
-	Peer                        string
-	Interval, Timeout, Failures int
-	Received                    *time.Time
+	probes.Target
+	Enrolled, Received *time.Time
 }
+
+func poll(ctx context.Context, p *probes.Scheduler, nodes []target, now time.Time) {
+	targets := make([]probes.Target, len(nodes))
+	for i, n := range nodes {
+		targets[i] = n.Target
+	}
+	p.Poll(ctx, targets, now)
+}
+
 type key struct{ Node, Source, Target string }
 type observation struct {
 	Target, Status string
@@ -72,7 +77,7 @@ func (s states) record(ctx context.Context, tx pgx.Tx, k key, target, status str
 	return err
 }
 
-func (s states) update(ctx context.Context, tx pgx.Tx, nodes []target, p *probes, start, now time.Time) error {
+func (s states) update(ctx context.Context, tx pgx.Tx, nodes []target, p *probes.Scheduler, start, now time.Time) error {
 	seen := make(map[key]bool)
 	for _, n := range nodes {
 		h := key{n.ID, "heartbeat", ""}
@@ -92,17 +97,14 @@ func (s states) update(ctx context.Context, tx pgx.Tx, nodes []target, p *probes
 				return err
 			}
 		}
-		for _, addr := range n.endpoints() {
+		for _, addr := range n.Endpoints() {
 			t := key{n.ID, "tcp", addr}
-			if !n.permitted(addr, p.allow) {
+			status, allowed := p.Status(n.Target, addr, start, now)
+			if !allowed {
 				continue
 			}
 			seen[t] = true
-			probe := p.results[t]
-			if probe.at.Before(start) || now.Sub(probe.at) > probe.stale() {
-				probe.status = "unknown"
-			}
-			if err := s.record(ctx, tx, t, addr, probe.status, now, now); err != nil {
+			if err := s.record(ctx, tx, t, addr, status, now, now); err != nil {
 				return err
 			}
 		}
@@ -117,8 +119,8 @@ func (s states) update(ctx context.Context, tx pgx.Tx, nodes []target, p *probes
 	return nil
 }
 
-func (m *monitor) inspect(ctx context.Context, p *probes, now time.Time, first bool) error {
-	rows, err := m.db.Query(ctx, `SELECT n.id::text,n.enrolled_at,n.tcp_target,n.tcp_extra,coalesce(n.peer,''),n.tcp_interval,n.tcp_timeout,n.tcp_failures,l.received_at
+func (m *monitor) inspect(ctx context.Context, p *probes.Scheduler, now time.Time, first bool) error {
+	rows, err := m.db.Query(ctx, `SELECT n.id::text,n.tcp_target,n.tcp_extra,coalesce(n.peer,''),n.tcp_interval,n.tcp_timeout,n.tcp_failures,n.enrolled_at,l.received_at
  FROM backend.probe_targets() n LEFT JOIN latest l ON l.node_id=n.id`)
 	if err != nil {
 		return err
@@ -132,7 +134,7 @@ func (m *monitor) inspect(ctx context.Context, p *probes, now time.Time, first b
 			nodes[i].Peer = ""
 		}
 	}
-	p.poll(ctx, nodes, now)
+	poll(ctx, p, nodes, now)
 	start := m.observingSince()
 	err = pgx.BeginFunc(ctx, m.db, func(tx pgx.Tx) error {
 		var last time.Time
@@ -208,7 +210,7 @@ func (m *monitor) liveStatus(received, now time.Time) string {
 }
 
 func (m *monitor) observe(ctx context.Context) {
-	p := &probes{os.Getenv("TCP_TARGETS"), make(map[key]probeResult), dialTCP}
+	p := probes.New(os.Getenv("TCP_TARGETS"), nil)
 	tick := time.NewTicker(5 * time.Second)
 	defer tick.Stop()
 	first := true

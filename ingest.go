@@ -10,6 +10,7 @@ import (
 	pb "github.com/NodesMonitor/monitoring/gen/agent/v1"
 	access "github.com/NodesMonitor/monitoring/gen/backend/v1"
 	common "github.com/NodesMonitor/monitoring/gen/common/v1"
+	"github.com/NodesMonitor/monitoring/internal/probes"
 	"github.com/NodesMonitor/monitoring/internal/telemetry"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -79,7 +80,7 @@ func (m *monitor) onFresh(parent context.Context, cred *common.Credential, sampl
 func (m *monitor) observePeer(parent context.Context, cred *common.Credential) {
 	// Nginx overwrites this field. Never trust a node's inventory IP or X-Forwarded-For.
 	var address any
-	if values := metadata.ValueFromIncomingContext(parent, "x-nm-peer"); len(values) == 1 && publicPeer(values[0]) {
+	if values := metadata.ValueFromIncomingContext(parent, "x-nm-peer"); len(values) == 1 && probes.PublicPeer(values[0]) {
 		address = values[0]
 	}
 	sum := sha256.Sum256([]byte(cred.Key))
