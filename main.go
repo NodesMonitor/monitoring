@@ -50,7 +50,9 @@ func main() {
 	if err = migrate(ctx, db); err != nil {
 		log.Fatal(err)
 	}
-	client, err := grpc.NewClient("backend:9000", grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// Compose provides the backend address, but no DNS service configuration.
+	client, err := grpc.NewClient("backend:9000", grpc.WithDisableServiceConfig(),
+		grpc.WithTransportCredentials(insecure.NewCredentials()))
 	if err != nil {
 		log.Fatal(err)
 	}
