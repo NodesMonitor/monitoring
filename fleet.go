@@ -7,8 +7,7 @@ import (
 	"time"
 
 	access "github.com/NodesMonitor/monitoring/gen/backend/v1"
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
+	"github.com/NodesMonitor/monitoring/internal/stream"
 )
 
 func (m *monitor) fleetIDs(ctx context.Context, r *http.Request) ([]string, error) {
@@ -56,40 +55,9 @@ func (m *monitor) snapshots(ctx context.Context, ids []string) (map[string]snaps
 }
 
 func (m *monitor) watchFleet(w http.ResponseWriter, r *http.Request) {
-	ids, err := m.fleetIDs(r.Context(), r)
-	if err != nil {
-		http.Error(w, "forbidden", 403)
-		return
-	}
-	conn, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		return
-	}
-	defer conn.CloseNow()
-	ctx := conn.CloseRead(r.Context())
-	tick := time.NewTicker(5 * time.Second)
-	defer tick.Stop()
-	for {
-		rows, err := m.snapshots(ctx, ids)
-		if err != nil {
-			return
-		}
-		write, cancel := context.WithTimeout(ctx, 3*time.Second)
-		err = wsjson.Write(write, conn, rows)
-		cancel()
-		if err != nil {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
-		ids, err = m.fleetIDs(ctx, r)
-		if err != nil {
-			return
-		}
-	}
+	stream.Serve(w, r, func(ctx context.Context) ([]string, error) {
+		return m.fleetIDs(ctx, r)
+	}, m.snapshots)
 }
 
 type trendPoint struct {

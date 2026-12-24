@@ -9,8 +9,7 @@ import (
 	"time"
 
 	access "github.com/NodesMonitor/monitoring/gen/backend/v1"
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
+	"github.com/NodesMonitor/monitoring/internal/stream"
 )
 
 func (m *monitor) allowed(ctx context.Context, r *http.Request) bool {
@@ -40,38 +39,12 @@ func (m *monitor) metrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func (m *monitor) watch(w http.ResponseWriter, r *http.Request) {
-	if !m.allowed(r.Context(), r) {
-		http.Error(w, "forbidden", 403)
-		return
-	}
-	conn, err := websocket.Accept(w, r, nil)
-	if err != nil {
-		return
-	}
-	defer conn.CloseNow()
-	ctx := conn.CloseRead(r.Context())
-	tick := time.NewTicker(5 * time.Second)
-	defer tick.Stop()
-	for {
-		s, err := m.latest(ctx, r.PathValue("id"))
-		if err != nil {
-			return
-		}
-		write, cancel := context.WithTimeout(ctx, 3*time.Second)
-		err = wsjson.Write(write, conn, s)
-		cancel()
-		if err != nil {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-		}
+	stream.Serve(w, r, func(ctx context.Context) (string, error) {
 		if !m.allowed(ctx, r) {
-			return
+			return "", errors.New("access denied")
 		}
-	}
+		return r.PathValue("id"), nil
+	}, m.latest)
 }
 
 type snapshot struct {
