@@ -1,0 +1,35 @@
+syntax = "proto3";
+package backend.v1;
+option go_package = "github.com/NodesMonitor/monitoring/gen/backend/v1;backendv1";
+
+// Private control plane. Requires the service credential, never an agent token.
+service Configuration {
+  rpc Read(ConfigurationRequest) returns (ConfigurationReply);
+}
+message ConfigurationRequest { bytes revision = 1; }
+message ConfigurationReply {
+  bytes revision = 1;
+  // Absent only when the caller already has this revision. An empty snapshot
+  // explicitly removes all targets and rules.
+  Snapshot snapshot = 2;
+}
+message Snapshot {
+  repeated ObservationTarget nodes = 1;
+  repeated ThresholdRule rules = 2;
+}
+message ObservationTarget {
+  string node_id = 1;
+  optional int64 enrolled_unix_us = 2;
+  repeated string tcp_endpoints = 3;
+  string peer = 4;
+  uint32 interval_seconds = 5;
+  uint32 timeout_seconds = 6;
+  uint32 failures = 7;
+}
+message ThresholdRule {
+  string node_id = 1;
+  string source = 2;
+  uint32 threshold_percent = 3;
+  uint32 hold_minutes = 4;
+  string revision = 5;
+}
