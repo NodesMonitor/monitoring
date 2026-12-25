@@ -8,6 +8,7 @@ service Telemetry {
   rpc Register(common.v1.Enrollment) returns (common.v1.Credential);
   // The key is passed in the authorization metadata. Failures use gRPC status.
   rpc Connect(stream Sample) returns (stream Receipt);
+  rpc ExchangeApplication(common.v1.ApplicationReport) returns (common.v1.ApplicationJob);
 }
 message Sample {
   string node_id = 1;

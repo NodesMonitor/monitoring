@@ -21,11 +21,12 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Access_Register_FullMethodName       = "/backend.v1.Access/Register"
-	Access_CheckAgent_FullMethodName     = "/backend.v1.Access/CheckAgent"
-	Access_CheckUser_FullMethodName      = "/backend.v1.Access/CheckUser"
-	Access_ListNodes_FullMethodName      = "/backend.v1.Access/ListNodes"
-	Access_ExchangeUpdate_FullMethodName = "/backend.v1.Access/ExchangeUpdate"
+	Access_Register_FullMethodName            = "/backend.v1.Access/Register"
+	Access_CheckAgent_FullMethodName          = "/backend.v1.Access/CheckAgent"
+	Access_CheckUser_FullMethodName           = "/backend.v1.Access/CheckUser"
+	Access_ListNodes_FullMethodName           = "/backend.v1.Access/ListNodes"
+	Access_ExchangeUpdate_FullMethodName      = "/backend.v1.Access/ExchangeUpdate"
+	Access_ExchangeApplication_FullMethodName = "/backend.v1.Access/ExchangeApplication"
 )
 
 // AccessClient is the client API for Access service.
@@ -37,6 +38,7 @@ type AccessClient interface {
 	CheckUser(ctx context.Context, in *UserRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	ListNodes(ctx context.Context, in *FleetRequest, opts ...grpc.CallOption) (*Fleet, error)
 	ExchangeUpdate(ctx context.Context, in *UpdateRequest, opts ...grpc.CallOption) (*v1.UpdateJob, error)
+	ExchangeApplication(ctx context.Context, in *ApplicationRequest, opts ...grpc.CallOption) (*v1.ApplicationJob, error)
 }
 
 type accessClient struct {
@@ -97,6 +99,16 @@ func (c *accessClient) ExchangeUpdate(ctx context.Context, in *UpdateRequest, op
 	return out, nil
 }
 
+func (c *accessClient) ExchangeApplication(ctx context.Context, in *ApplicationRequest, opts ...grpc.CallOption) (*v1.ApplicationJob, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(v1.ApplicationJob)
+	err := c.cc.Invoke(ctx, Access_ExchangeApplication_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AccessServer is the server API for Access service.
 // All implementations must embed UnimplementedAccessServer
 // for forward compatibility.
@@ -106,6 +118,7 @@ type AccessServer interface {
 	CheckUser(context.Context, *UserRequest) (*emptypb.Empty, error)
 	ListNodes(context.Context, *FleetRequest) (*Fleet, error)
 	ExchangeUpdate(context.Context, *UpdateRequest) (*v1.UpdateJob, error)
+	ExchangeApplication(context.Context, *ApplicationRequest) (*v1.ApplicationJob, error)
 	mustEmbedUnimplementedAccessServer()
 }
 
@@ -130,6 +143,9 @@ func (UnimplementedAccessServer) ListNodes(context.Context, *FleetRequest) (*Fle
 }
 func (UnimplementedAccessServer) ExchangeUpdate(context.Context, *UpdateRequest) (*v1.UpdateJob, error) {
 	return nil, status.Error(codes.Unimplemented, "method ExchangeUpdate not implemented")
+}
+func (UnimplementedAccessServer) ExchangeApplication(context.Context, *ApplicationRequest) (*v1.ApplicationJob, error) {
+	return nil, status.Error(codes.Unimplemented, "method ExchangeApplication not implemented")
 }
 func (UnimplementedAccessServer) mustEmbedUnimplementedAccessServer() {}
 func (UnimplementedAccessServer) testEmbeddedByValue()                {}
@@ -242,6 +258,24 @@ func _Access_ExchangeUpdate_Handler(srv interface{}, ctx context.Context, dec fu
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Access_ExchangeApplication_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApplicationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccessServer).ExchangeApplication(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Access_ExchangeApplication_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccessServer).ExchangeApplication(ctx, req.(*ApplicationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Access_ServiceDesc is the grpc.ServiceDesc for Access service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -268,6 +302,10 @@ var Access_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ExchangeUpdate",
 			Handler:    _Access_ExchangeUpdate_Handler,
+		},
+		{
+			MethodName: "ExchangeApplication",
+			Handler:    _Access_ExchangeApplication_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

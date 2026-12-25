@@ -15,3 +15,25 @@ message UpdateResult {
   string reason = 3;
   bool rolled_back = 4;
 }
+
+// Separate from samples: progress is never buffered as telemetry.
+message ApplicationReport {
+  string node_id = 1;
+  string package_id = 2;
+  string job_id = 3;
+  string stage = 4;
+  string reason = 5;
+  repeated uint32 ssh_ports = 6;
+  string firewall = 7;
+  uint64 received_bytes = 8;
+  uint64 total_bytes = 9;
+  uint32 elapsed = 10;
+  bool installed = 11;
+  repeated string completed = 12;
+}
+
+message ApplicationJob {
+  // Signed, versioned Remnawave configuration. No shell or executable payloads.
+  bytes specification = 1;
+  bytes signature = 2;
+}

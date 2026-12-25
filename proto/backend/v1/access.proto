@@ -11,6 +11,11 @@ service Access {
   rpc CheckUser(UserRequest) returns (google.protobuf.Empty);
   rpc ListNodes(FleetRequest) returns (Fleet);
   rpc ExchangeUpdate(UpdateRequest) returns (common.v1.UpdateJob);
+  rpc ExchangeApplication(ApplicationRequest) returns (common.v1.ApplicationJob);
+}
+message ApplicationRequest {
+  common.v1.Credential credential = 1;
+  common.v1.ApplicationReport report = 2;
 }
 message UpdateRequest {
   common.v1.Credential credential = 1;
